@@ -84,3 +84,18 @@ button:disabled{opacity:.4;cursor:default}
 #read i{display:block;height:9px;border-radius:5px;background:var(--night);margin:6px 0 10px;overflow:hidden}
 #read i::before{content:"";display:block;height:100%;width:var(--p);background:var(--feed)}
 @media (prefers-reduced-motion:reduce){#stage.shake,#posts,#phone,#cardGo,h1 img{animation:none}}
+
+#battle{max-width:480px;gap:12px;text-align:center}
+#battle h2{font-size:32px;line-height:1}
+#picks canvas{width:96px;height:96px}
+#pick1{border-color:#7ad7f0}#pick2{border-color:#ffa45c}
+#invite,#join{display:flex;gap:8px;align-items:center;justify-content:center;width:100%}
+#code{font-size:34px;letter-spacing:6px;color:var(--lamp);user-select:all}
+#join input{font:inherit;font-size:20px;letter-spacing:4px;text-transform:uppercase;text-align:center;flex:1;min-width:0;min-height:48px;color:var(--paper);background:var(--night);border:2px solid var(--line);border-radius:12px}
+#join input::placeholder{letter-spacing:0;text-transform:none;color:var(--dim)}
+#netNote{color:var(--lamp);min-height:1.5em}
+#game.duo{--side:min(96vw,calc((100dvh - 150px)*1.5),1140px)}
+#stage.duo{height:calc(var(--side)/1.5)}
+.duo #skill,.duo #pad{display:none}
+.duo footer{justify-content:center!important}
+@media (pointer:coarse){#local,#localKeys,#pick2{display:none}#picks{grid-template-columns:1fr}}

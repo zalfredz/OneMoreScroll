@@ -1,14 +1,22 @@
 const $ = id => document.getElementById(id);
-const SPAN = 720; // logical board size
+const SPAN = 720, TILE = 56; // logical height of the board, and of one square
 const any = list => list[Math.floor(Math.random() * list.length)];
 
 const NIGHTS = [
-  { name: 'Monday', text: 'One phone. It wants you back.', floor: '#2b3160', wall: '#4f5ba6', side: '#363f7c', props: ['shelf', 'desk', 'plant', 'shelf'] },
-  { name: 'Tuesday', text: 'It remembers how you ran on Monday.', floor: '#1f3f4a', wall: '#3f7a80', side: '#2b585f', props: ['fridge', 'stove', 'plant', 'desk'] },
-  { name: 'Wednesday', text: 'The tablet does not follow you. It goes where you will be.', floor: '#4a3038', wall: '#96606a', side: '#6e434d', props: ['shelf', 'shelf', 'desk', 'plant'] },
-  { name: 'Thursday', text: 'Power cut. Watch for the glow.', floor: '#26304a', wall: '#50618c', side: '#39476b', props: ['desk', 'fridge', 'shelf', 'plant'] },
-  { name: 'Friday', text: 'The whole Feed is awake.', floor: '#3a1440', wall: '#873a86', side: '#5f2560', props: ['heart', 'play', 'heart', 'play'] },
+  { name: 'Monday', text: 'Your bed is at the bottom. One phone wants you back up.' },
+  { name: 'Tuesday', text: 'Deeper tonight. It remembers how you ran on Monday.' },
+  { name: 'Wednesday', text: 'The tablet does not follow you. It goes where you will be.' },
+  { name: 'Thursday', text: 'Power cut. Watch for the glow.' },
+  { name: 'Friday', text: 'All the way down to the Deep. The whole Feed is awake.' },
 ];
+// Falling asleep is a dive. Every ten rows the water, and the hour, changes.
+const ZONES = [
+  { name: 'The Shallows', hour: '9 PM', floor: '#1b5468', wall: '#46a3a8', side: '#2d757f', props: ['shelf', 'coral', 'plant', 'desk'] },
+  { name: 'Twilight', hour: '11 PM', floor: '#25407a', wall: '#5a7cc4', side: '#3d5799', props: ['coral', 'fridge', 'weed', 'shell'] },
+  { name: 'Midnight', hour: '1 AM', floor: '#2a2460', wall: '#6153b0', side: '#45398a', props: ['weed', 'shelf', 'shell', 'coral'] },
+  { name: 'The Deep', hour: '3 AM', floor: '#190f36', wall: '#5a2f80', side: '#3c1f5a', props: ['heart', 'weed', 'play', 'coral'] },
+];
+const zoneAt = y => Math.min(ZONES.length - 1, Math.floor(y / 10)), metres = y => Math.max(0, Math.round(y - 1) * 10);
 // A new runner joins after each night you clear.
 const HEROES = [
   { id: 'kiko', name: 'Kiko', skill: 'Do Not Disturb', text: 'Every screen falls asleep for 3 seconds.', use: 'Do Not Disturb. Run!' },
@@ -36,35 +44,42 @@ if (!save?.brain?.weight) save = { brain: newBrain(), stars: [], overtime: 0, da
 if (!heroOf(save.hero)) save.hero = 'kiko';
 const store = () => { try { localStorage.oms2 = JSON.stringify(save); } catch {} };
 const today = () => new Date().toLocaleDateString('sv'); // YYYY-MM-DD, local
-const nightTitle = () => G.mode === 'daily' ? 'Daily maze' : G.n < 5 ? NIGHTS[G.n].name : `Overtime ${G.n - 4}`;
+const nightTitle = () => B ? `Round ${B.round}` : G.mode === 'daily' ? 'Daily maze' : G.n < 5 ? NIGHTS[G.n].name : `Overtime ${G.n - 4}`;
 
-let G = null, time = 0, fx = [], floats = [], base = null, held = [];
+let G = null, B = null, net = null, time = 0, fx = [], floats = [], base = null, held = [];
 
 /* ---------- flow ---------- */
 function start(mode, n) {
+  B = null;
   const seed = mode === 'daily' ? +today().replaceAll('-', '') : Math.floor(Math.random() * 2 ** 31);
   G = newNight(n, seed, mode === 'daily' ? newBrain() : save.brain, mode === 'daily' ? 'kiko' : save.hero); // daily: same runner and a Feed with no memory, fair for everyone
-  Object.assign(G, { mode, look: NIGHTS[n % NIGHTS.length], ready: false, beat: 0, danger: 0, ending: 0, closeCall: false });
-  base = null; fx = []; floats = []; held = [];
-  show('game');
+  Object.assign(G, { mode, ready: false, zone: 0, beat: 0, danger: 0, ending: 0, closeCall: false });
+  enterGame();
   $('timer').textContent = '0s';
   $('cardTitle').textContent = nightTitle();
-  $('cardText').textContent = mode === 'daily' ? 'Everyone gets this maze today, and everyone runs as Kiko. How fast can you get to bed?' : n < 5 ? G.look.text : 'You should be asleep. It gets faster every night.';
+  $('cardText').textContent = mode === 'daily' ? 'Everyone gets this maze today, and everyone runs as Kiko. How fast can you get to bed?' : n < 5 ? NIGHTS[n].text : 'You should be asleep. It gets faster every night.';
   $('cardGo').textContent = matchMedia('(pointer:coarse)').matches ? 'Swipe or tap an arrow to run' : 'Press an arrow key to run';
+}
+function enterGame() {
+  base = null; fx = []; floats = []; held = [];
+  $('stage').className = $('game').className = B?.local ? 'duo' : '';
+  show('game');
   $('card').className = '';
   say(''); hud();
 }
-function steer(dir) {
+function steer(dir, who = B?.me) {
   if (!G || G.over) return;
+  if (B) return battleSteer(who, dir);
   if (!G.ready) { G.ready = true; $('card').className = 'gone'; }
   press(G, dir);
 }
-function skill() {
+function skill(who = B?.me) {
+  if (B) return battleSend(who);
   if (!G?.ready) return;
   const events = useSkill(G);
   if (!events) return;
   const [x, y] = place(G.m, G.me);
-  events.forEach(react);
+  events.forEach(e => react(e));
   if (G.pages.size || !events.length) say(heroOf(G.hero).use);
   beep(880, .1); beep(1320, .18, .08); ring(x, y, '#7ad7f0', G.hero === 'kiko' ? 6 : 2);
   hud();
@@ -77,20 +92,26 @@ const TELL = {
   routine: dir => `Same three turns, then ${NAMES[dir]}.`,
   corner: dir => `You pick ${NAMES[dir]} at corners like this.`,
 };
-function react(e) {
-  const [x, y] = place(G.m, G.me);
-  if (e.type === 'trap') { save.traps = (save.traps || 0) + 1; say(save.traps < 4 ? 'It guessed your next turn and left a trap. Go another way!' : any(LINES.trap)); beep(1200, .05); beep(1500, .08, .06); }
-  if (e.type === 'dodge') { say(any(LINES.dodge)); float('Dodged!', x, y); beep(700, .06); beep(1050, .12, .06); ring(x, y, '#8fe3a4', 1.4); }
+function react(e, P = G) {
+  const [x, y] = spot(P.me);
+  if (e.type === 'trap') { save.traps = (save.traps || 0) + 1; if (!B || save.traps < 4) say(save.traps < 4 ? 'It guessed your next turn and left a trap. Go another way!' : any(LINES.trap)); beep(1200, .05); beep(1500, .08, .06); }
+  if (e.type === 'dodge') {
+    const odds = Math.max(1, Math.round(e.odds * 100));
+    if (e.rare) save.rares = (save.rares || 0) + 1;
+    if (!B) say(e.rare && save.rares < 4 ? `Rare turn! The Feed gave it ${odds}%. Surprise it and you run faster.` : any(LINES.dodge));
+    float(e.rare ? `Rare turn! ${odds}%` : 'Dodged!', x, y); beep(700, .06); beep(1050, .12, .06); if (e.rare) beep(1400, .16, .12);
+    ring(x, y, e.rare ? '#7ff5e4' : '#8fe3a4', e.rare ? 2.2 : 1.4);
+  }
   if (e.type === 'caughtTurn') {
-    say(G.brain.turns < 4 ? `It guessed you would go ${NAMES[e.trap.guess.dir]}.` : TELL[e.trap.guess.why](e.trap.guess.dir, e.trap.s));
+    if (!B) say(G.brain.turns < 4 ? `It guessed you would go ${NAMES[e.trap.guess.dir]}.` : TELL[e.trap.guess.why](e.trap.guess.dir, e.trap.s));
     float('Scrolling...', x, y); shake(); beep(220, .25, 0, 'sawtooth', .1); navigator.vibrate?.(120);
   }
   if (e.type === 'slipper') { fx.push({ x: e.from[0], y: e.from[1], x0: x, y0: y, slipper: true, t: 0 }); shake(); beep(500, .1, 0, 'square', .06); beep(160, .2, .12, 'square', .08); }
-  if (e.type === 'page') { float('Got it!', x, y); ring(x, y, '#ffc857', 2); beep(523, .08); beep(784, .14, .08); say(any(LINES.page)); }
+  if (e.type === 'page') { float('Got it!', x, y); ring(x, y, '#ffc857', 2); beep(523, .08); beep(784, .14, .08); if (!B) say(any(LINES.page)); }
   if (e.type === 'open') {
-    float('Bed is ready. RUN!', x, y); say('Homework done. Get to bed!');
+    float('Bed is ready. RUN!', x, y); say(B?.local ? `${label(P.id)} is heading for bed!` : 'Homework done. Get to bed!');
     beep(523, .08); beep(784, .14, .08); beep(1047, .25, .18);
-    ring(G.bed % G.m.size, Math.floor(G.bed / G.m.size), '#ffc857', 5);
+    ring(P.bed % P.m.size, Math.floor(P.bed / P.m.size), '#ffc857', 5);
   }
   if (e.type === 'locked') say('Homework first. Then bed.');
   if (e.type === 'caught') {
@@ -125,13 +146,15 @@ function finish() {
   $('overStars').hidden = !won;
   const pages = G.pages.size;
   $('overWhy').textContent = !won
-    ? `The ${G.by} got you ${pages ? `with ${pages} homework page${pages > 1 ? 's' : ''} to go` : `${G.left} step${G.left === 1 ? '' : 's'} from bed`}.`
+    ? `Pulled back up from ${metres(place(G.m, G.me)[1])} m. The ${G.by} got you ${pages ? `with ${pages} homework page${pages > 1 ? 's' : ''} to go` : `${G.left} step${G.left === 1 ? '' : 's'} from bed`}.`
     : G.mode === 'daily' ? `${t} seconds. ${old === null ? 'First time today.' : G.time < old ? 'New best today!' : `${(G.time - old).toFixed(1)}s off your best.`}`
     : got === 3 ? `Perfect night in ${t} seconds.`
     : [G.hits ? 'Step in no traps for a star.' : '', G.time > G.par ? `Finish in ${G.par}s for a star. You took ${t}s.` : ''].filter(Boolean).join(' ');
   $('read').innerHTML = G.turns
     ? `The Feed guessed ${G.called} of your ${G.turns} turns<i style="--p:${Math.round(G.called / G.turns * 100)}%"></i>${habit()}`
     : 'The Feed learns your turns as you run. Do not let it know you too well.';
+  if (G.rarest < 1) $('read').innerHTML += `<p>Rarest turn: ${Math.max(1, Math.round(G.rarest * 100))}% chance</p>`;
+  $('home').textContent = 'All nights'; $('again').disabled = false;
   $('again').textContent = !won ? 'One more try' : G.mode === 'daily' ? 'Beat that time' : n === 4 ? 'You beat the week. Overtime?' : n > 4 ? 'One more night' : `On to ${NIGHTS[n + 1].name}`;
   $('again').focus();
 }
@@ -146,9 +169,9 @@ function habit() {
   return key ? `It knows that after turning ${NAMES[key[1]]}, you often go ${NAMES[row.indexOf(Math.max(...row))]}.` : 'You are hard to read. It hates that.';
 }
 function show(id) {
-  for (const s of ['title', 'menu', 'game', 'over']) $(s).hidden = s !== id;
+  for (const s of ['title', 'menu', 'battle', 'game', 'over']) $(s).hidden = s !== id;
   $('scroll').hidden = true;
-  if (id === 'menu') menu();
+  if (id === 'menu') { B = null; menu(); }
   scrollTo(0, 0);
 }
 function menu() {
@@ -185,9 +208,10 @@ function menu() {
 function describe() { const h = heroOf(save.hero); $('heroText').innerHTML = `<b>${h.skill}.</b> ${h.text}`; }
 function say(text) { $('say').textContent = text; }
 function hud() {
+  if (B) return battleHud();
   const total = G.rules.pages;
   $('nightName').textContent = nightTitle();
-  $('objective').textContent = G.pages.size ? `Homework ${total - G.pages.size}/${total}` : 'Get to bed!';
+  $('objective').textContent = G.pages.size ? `Homework ${total - G.pages.size}/${total} · ${metres(place(G.m, G.me)[1])} m` : 'Get to bed!';
   $('objective').className = G.pages.size ? '' : 'go';
   const { skill } = heroOf(G.hero);
   $('skill').disabled = !G.charges;
@@ -220,6 +244,9 @@ const PROPS = {
   plant: c => { for (let i = 0; i < 7; i++) { c.save(); c.translate(32, 32); c.rotate(i * .9); c.fillStyle = i % 2 ? '#4fa56b' : '#3b8757'; c.beginPath(); c.ellipse(0, -15, 7, 14, 0, 0, 7); c.fill(); c.restore(); } dot(c, '#c9774a', 32, 32, 8); },
   shelf: c => { box(c, '#5d3f31', 4, 8, 56, 48); ['#ff7a9c', '#ffc857', '#7ad7f0', '#8fe3a4', '#b79cff', '#ffa45c'].forEach((k, i) => { box(c, k, 9 + i * 8, 12, 6, 17, 1); box(c, k, 49 - i * 8, 35, 6, 17, 1); }); },
   fridge: c => { box(c, '#b9cdd6', 8, 4, 48, 56); box(c, '#dbe8ee', 8, 4, 48, 20); box(c, '#7d939e', 46, 9, 4, 10, 2); box(c, '#7d939e', 46, 30, 4, 18, 2); },
+  coral: c => { for (const [x, h, k] of [[16, 26, '#ff7a9c'], [30, 40, '#ff8f6b'], [45, 30, '#ff7a9c']]) { line(c, k, 9, `M${x} 58V${58 - h}M${x} ${58 - h * .4}q9 -2 9 -12`); dot(c, '#ffd0c2', x, 58 - h, 3); } },
+  weed: c => { for (const [x, k] of [[18, '#3f9f77'], [32, '#57bf8c'], [46, '#3f9f77']]) line(c, k, 7, `M${x} 60q-10 -13 0 -26t0 -24`); },
+  shell: c => { c.fillStyle = '#f3c6d8'; c.beginPath(); c.moveTo(32, 52); c.arc(32, 36, 24, 2.75, 6.67); c.fill(); for (const x of [16, 24, 32, 40, 48]) line(c, '#c98aa6', 2.5, `M32 50L${x} ${19 + Math.abs(x - 32) * .5}`); },
   stove: c => { box(c, '#56616b', 5, 5, 54, 54); for (const [x, y] of [[20, 20], [44, 20], [20, 44], [44, 44]]) { dot(c, '#2b333a', x, y, 10); dot(c, x + y === 40 ? '#ff7a4c' : '#46515a', x, y, 5); } },
   heart: c => { box(c, '#ff3d6e', 5, 5, 54, 54, 14); c.fillStyle = '#fff3e0'; c.beginPath(); c.moveTo(32, 48); c.bezierCurveTo(8, 32, 16, 12, 32, 24); c.bezierCurveTo(48, 12, 56, 32, 32, 48); c.fill(); },
   play: c => { box(c, '#7b4dff', 5, 5, 54, 54, 14); c.fillStyle = '#fff3e0'; c.beginPath(); c.moveTo(24, 18); c.lineTo(48, 32); c.lineTo(24, 46); c.fill(); },
@@ -228,16 +255,21 @@ function sprite(c, x, y, tile, draw, grow = 1) { // x, y in squares
   const s = tile / 64 * grow;
   c.save(); c.translate((x + .5) * tile, (y + .5) * tile); c.scale(s, s); c.translate(-32, -32); draw(c); c.restore();
 }
-function drawMaze(tile) { // walls never change, so draw them once per size
-  const { m, look } = G, px = $('board').width, b = document.createElement('canvas');
-  b.width = b.height = px;
-  const c = b.getContext('2d'); c.scale(px / SPAN, px / SPAN);
-  c.fillStyle = look.floor; c.fillRect(0, 0, SPAN, SPAN);
+const blend = (a, b, k) => '#' + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - k) + parseInt(b.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0')).join('');
+function tint(part, y) { // zones melt into each other over their last rows
+  const z = zoneAt(y), next = Math.min(z + 1, ZONES.length - 1);
+  return blend(ZONES[z][part], ZONES[next][part], Math.max(0, (y % 10 - 6) / 4));
+}
+function drawMaze(scale) { // walls never change, so draw them once per size
+  const { m } = G, b = document.createElement('canvas');
+  b.width = m.size * TILE * scale; b.height = m.deep * TILE * scale;
+  const c = b.getContext('2d'); c.scale(scale, scale);
+  for (let y = 0; y < m.deep; y++) { c.fillStyle = tint('floor', y); c.fillRect(0, y * TILE - .5, m.size * TILE, TILE + 1); }
   const each = f => m.open.forEach((open, i) => f(open, i % m.size, Math.floor(i / m.size), i));
-  each((open, x, y) => { if (open && (x + y) % 2) { c.fillStyle = '#ffffff08'; c.fillRect(x * tile, y * tile, tile, tile); } });
-  each((open, x, y) => { if (!open) { c.fillStyle = look.side; c.fillRect(x * tile - .5, y * tile, tile + 1, tile * 1.22); } });
-  each((open, x, y) => { if (!open) { c.fillStyle = look.wall; c.fillRect(x * tile - .5, y * tile - .5, tile + 1, tile + 1); } });
-  each((open, x, y, i) => { if (!open && (i * 7919 + m.size) % 5 < 2) sprite(c, x, y, tile, PROPS[look.props[(i * 31) % look.props.length]], .86); });
+  each((open, x, y) => { if (open && (x + y) % 2) { c.fillStyle = '#ffffff08'; c.fillRect(x * TILE, y * TILE, TILE, TILE); } });
+  each((open, x, y) => { if (!open) { c.fillStyle = tint('side', y); c.fillRect(x * TILE - .5, y * TILE, TILE + 1, TILE * 1.22); } });
+  each((open, x, y) => { if (!open) { c.fillStyle = tint('wall', y); c.fillRect(x * TILE - .5, y * TILE - .5, TILE + 1, TILE + 1); } });
+  each((open, x, y, i) => { if (!open && (i * 7919 + m.size) % 5 < 2) sprite(c, x, y, TILE, PROPS[ZONES[zoneAt(y)].props[(i * 31) % 4]], .86); });
   return b;
 }
 function eye(c, x, y, r, lx, ly, angry) {
@@ -246,12 +278,12 @@ function eye(c, x, y, r, lx, ly, angry) {
   c.strokeStyle = '#14060c'; c.lineWidth = 4; c.lineCap = 'round'; c.beginPath();
   c.moveTo(x - r, y - r * 1.1); c.lineTo(x - r * .1, y - r * .7); c.moveTo(x + r, y - r * 1.1); c.lineTo(x + r * .1, y - r * .7); c.stroke();
 }
-const drawPhone = (kind, lx, ly, asleep) => c => {
+const drawPhone = (kind, lx, ly, asleep, color = kind === 'phone' ? '#ff3d6e' : '#9d6bff') => c => {
   const phone = kind === 'phone', w = phone ? 34 : 52, h = phone ? 50 : 42, run = asleep ? 0 : Math.sin(time * 18) * 5;
-  if (!asleep) dot(c, phone ? '#ff3d6e33' : '#9d6bff40', 32, 32, 40 + Math.sin(time * 6) * 3);
+  if (!asleep) dot(c, color + '3a', 32, 32, 40 + Math.sin(time * 6) * 3);
   box(c, '#14060c', 21, 52 + Math.max(0, run), 8, 10, 3); box(c, '#14060c', 35, 52 + Math.max(0, -run), 8, 10, 3);
   const top = 30 - h / 2 - Math.abs(run) * .5;
-  box(c, '#14060c', 32 - w / 2 - 3, top - 3, w + 6, h + 6, 10); box(c, asleep ? '#7d86ad' : phone ? '#ff3d6e' : '#9d6bff', 32 - w / 2, top, w, h, 7);
+  box(c, '#14060c', 32 - w / 2 - 3, top - 3, w + 6, h + 6, 10); box(c, asleep ? '#7d86ad' : color, 32 - w / 2, top, w, h, 7);
   eye(c, 32, top + h / 2 + 2, 12, lx, ly, !asleep);
 };
 // Runners: a big head on small feet. Faces lean the way they run and blink now and then.
@@ -342,31 +374,42 @@ const drawTrap = t => c => {
 function ring(x, y, color, size) { fx.push({ x, y, color, size, t: 0 }); }
 function float(text, x, y) { floats.push({ text, x, y: y - floats.length * .7, t: 1.3 }); }
 
+const spot = a => a.shown ?? place(G.m, a); // an online guest glides between the places the host reports
 function drawBoard() {
-  const c = prepare($('board'), SPAN, SPAN), { m } = G, tile = SPAN / m.size, [px, py] = place(m, G.me);
-  if (base?.width !== $('board').width) base = drawMaze(tile);
-  c.drawImage(base, 0, 0, SPAN, SPAN);
-  const at = i => [i % m.size, Math.floor(i / m.size)], ready = !G.pages.size, [bx, by] = at(G.bed);
+  const wide = B?.local ? SPAN * 1.5 : SPAN, c = prepare($('board'), wide, SPAN), scale = $('board').width / wide;
+  if (base?.scale !== scale) { base = drawMaze(scale); base.scale = scale; }
+  if (!B?.local) return drawView(c, 0, SPAN, G);
+  drawView(c, 0, wide / 2, B.players[0]); drawView(c, wide / 2, wide / 2, B.players[1]);
+  c.fillStyle = '#0e1226'; c.fillRect(wide / 2 - 4, 0, 8, SPAN);
+}
+function drawView(c, left, width, P) { // what one runner sees; the camera follows them down
+  const { m } = G, tile = TILE, [px, py] = spot(P.me), clamp = (v, max) => Math.max(0, Math.min(max, v));
+  const ox = clamp((px + .5) * tile - width / 2, m.size * tile - width), oy = clamp((py + .5) * tile - SPAN / 2, m.deep * tile - SPAN);
+  const at = i => [i % m.size, Math.floor(i / m.size)], ready = !P.pages.size, [bx, by] = at(P.bed);
+  c.save(); c.beginPath(); c.rect(left, 0, width, SPAN); c.clip(); c.translate(left - ox, -oy);
+  c.drawImage(base, 0, 0, m.size * tile, m.deep * tile);
+  for (let i = 0; i < 16; i++) { // bubbles, always rising
+    const x = ox + (i * 137 + Math.sin(time + i) * 14 + 14) % width, y = oy + SPAN - ((i * 211 + time * (30 + i * 4) + oy) % SPAN);
+    c.globalAlpha = .28; c.strokeStyle = '#d8f3ff'; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 3 + i % 4 * 2, 0, 7); c.stroke();
+  }
+  c.globalAlpha = 1;
   if (ready) { c.globalAlpha = .4 + .3 * Math.sin(time * 6); dot(c, '#ffc857', (bx + .5) * tile, (by + .5) * tile, tile * .95); }
   c.strokeStyle = '#ffc857'; c.lineWidth = 4; c.setLineDash(ready ? [] : [8, 6]); c.beginPath(); c.roundRect(bx * tile + 1, by * tile + 1, tile - 2, tile - 2, 8); c.stroke(); c.setLineDash([]);
   c.globalAlpha = ready ? 1 : .75; sprite(c, bx, by, tile, PROPS.bed, .95); c.globalAlpha = 1;
-  for (const p of G.pages) sprite(c, ...at(p), tile, drawPage);
-  for (const t of G.traps) sprite(c, ...at(t.cell), tile, drawTrap(t));
-  if (G.slow > 0) { c.strokeStyle = '#ff3d6e'; c.lineWidth = 5; c.beginPath(); c.arc((px + .5) * tile, (py + .5) * tile, tile * .75, -1.57, -1.57 + 6.28 * G.slow / 1.4); c.stroke(); }
-  if (G.filter > 0) { c.strokeStyle = '#7ad7f0'; c.lineWidth = 4; c.globalAlpha = Math.min(1, G.filter); c.beginPath(); c.arc((px + .5) * tile, (py + .5) * tile, tile * .8, 0, 7); c.stroke(); c.globalAlpha = 1; }
-  const runner = drawRunner(G.hero, G.facing ?? 2, G.me.dir !== null, G.slow > 0);
-  if (G.fast > 0 && G.me.dir !== null) for (const k of [.9, .45]) { c.globalAlpha = .5 - k * .35; sprite(c, px - DX[G.me.dir] * k, py - DY[G.me.dir] * k, tile, runner, 1.25); }
-  c.globalAlpha = G.hidden > 0 ? .4 : 1;
-  sprite(c, px, py, tile, runner, 1.25); c.globalAlpha = 1;
+  for (const p of P.pages) sprite(c, ...at(p), tile, drawPage);
+  for (const t of P.traps) sprite(c, ...at(t.cell), tile, drawTrap(t));
+  if (B) { c.globalAlpha = .75; drawPlayer(c, B.players[1 - P.id]); c.globalAlpha = 1; }
+  drawPlayer(c, P);
   if (G.rules.dark && !G.over) {
     const X = (px + .5) * tile, Y = (py + .5) * tile, g = c.createRadialGradient(X, Y, tile * 1.8, X, Y, tile * 4.6);
-    g.addColorStop(0, '#050a1400'); g.addColorStop(1, '#050a14f0'); c.fillStyle = g; c.fillRect(0, 0, SPAN, SPAN);
+    g.addColorStop(0, '#050a1400'); g.addColorStop(1, '#050a14f0'); c.fillStyle = g; c.fillRect(ox, oy, width, SPAN);
     // Goals still glimmer: the dark hides the walls, not the point of the game.
-    c.globalAlpha = .6; for (const i of goals(G)) { const [x, y] = at(i); dot(c, '#ffc857', (x + .5) * tile, (y + .5) * tile, tile * .16); } c.globalAlpha = 1;
+    c.globalAlpha = .6; for (const i of goals(P)) { const [x, y] = at(i); dot(c, '#ffc857', (x + .5) * tile, (y + .5) * tile, tile * .16); } c.globalAlpha = 1;
   }
   for (const f of G.foes) { // drawn over the dark: screens glow
-    const [x, y] = place(m, f), len = Math.hypot(px - x, py - y) || 1;
-    sprite(c, x, y, tile, drawPhone(f.kind, (px - x) / len, (py - y) / len, (G.stun > 0 || f.nap > 0) && G.ready), 1.15);
+    const target = B ? B.players[prey(f)] : P, [x, y] = spot(f), [tx, ty] = spot(target.me), len = Math.hypot(tx - x, ty - y) || 1;
+    // In battle a phone wears the colour of the runner it is hunting.
+    sprite(c, x, y, tile, drawPhone(f.kind, (tx - x) / len, (ty - y) / len, target.stun > 0 || f.nap > 0, B ? TEAM[prey(f)] : undefined), 1.15);
   }
   for (const r of fx.filter(r => r.slipper)) { // Nana's aim is perfect
     const k = Math.min(1, r.t * 2);
@@ -375,16 +418,61 @@ function drawBoard() {
   }
   for (const r of fx.filter(r => !r.slipper)) { c.globalAlpha = 1 - r.t; c.strokeStyle = r.color; c.lineWidth = 8 * (1 - r.t) + 1; c.beginPath(); c.arc((r.x + .5) * tile, (r.y + .5) * tile, tile * (.4 + r.size * r.t), 0, 7); c.stroke(); }
   c.globalAlpha = 1;
-  if (G.danger > 0) {
-    const g = c.createRadialGradient(SPAN / 2, SPAN / 2, SPAN * .35, SPAN / 2, SPAN / 2, SPAN * .72);
-    g.addColorStop(0, '#ff3d6e00'); g.addColorStop(1, `rgba(255,61,110,${.55 * G.danger})`); c.fillStyle = g; c.fillRect(0, 0, SPAN, SPAN);
-  }
   c.font = '700 25px "Trebuchet MS",sans-serif'; c.textAlign = 'center'; c.lineWidth = 7; c.strokeStyle = '#0e1226'; c.lineJoin = 'round'; c.fillStyle = '#fff3e0';
   for (const f of floats) {
-    const half = c.measureText(f.text).width / 2 + 8, x = Math.min(SPAN - half, Math.max(half, (f.x + .5) * tile)), y = Math.max(28, f.y * tile - 14 - (1.3 - f.t) * 26);
+    if (B?.local && Math.hypot(f.x - px, f.y - py) > 8) continue; // that one belongs to the other half
+    const half = c.measureText(f.text).width / 2 + 8, x = Math.min(ox + width - half, Math.max(ox + half, (f.x + .5) * tile)), y = Math.max(oy + 28, f.y * tile - 14 - (1.3 - f.t) * 26);
     c.globalAlpha = Math.min(1, f.t * 2); c.strokeText(f.text, x, y); c.fillText(f.text, x, y);
   }
   c.globalAlpha = 1;
+  // From here on, screen space: danger, the way to the next goal, the map.
+  c.translate(ox, oy);
+  if (P.danger > 0) {
+    const g = c.createRadialGradient(width / 2, SPAN / 2, SPAN * .35, width / 2, SPAN / 2, SPAN * .72);
+    g.addColorStop(0, '#ff3d6e00'); g.addColorStop(1, `rgba(255,61,110,${.55 * P.danger})`); c.fillStyle = g; c.fillRect(0, 0, width, SPAN);
+  }
+  const [near] = goals(P).map(at).sort((a, b) => Math.hypot(a[0] - px, a[1] - py) - Math.hypot(b[0] - px, b[1] - py));
+  const gx = (near[0] + .5) * tile - ox, gy = (near[1] + .5) * tile - oy;
+  if (gx < 0 || gy < 0 || gx > width || gy > SPAN) {
+    const X = Math.max(38, Math.min(width - 38, gx)), Y = Math.max(38, Math.min(SPAN - 38, gy));
+    c.save(); c.translate(X, Y); c.rotate(Math.atan2(gy - Y, gx - X)); c.translate(Math.sin(time * 6) * 4, 0);
+    dot(c, INK, 0, 0, 25); c.fillStyle = '#ffc857'; c.fill(new Path2D('M18 0L-8 -15L-2 0L-8 15z')); c.restore();
+  }
+  drawMap(c, width, P, at);
+  if (B?.local) {
+    c.textAlign = 'left'; c.font = '700 21px "Trebuchet MS",sans-serif';
+    const n = Math.floor(P.charges), total = G.rules.pages;
+    box(c, '#0e1226cc', 10, 10, 190, 64, 10); box(c, TEAM[P.id], 10, 10, 6, 64, 3);
+    c.fillStyle = '#fff3e0'; c.fillText(P.pages.size ? `Homework ${total - P.pages.size}/${total}` : 'Get to bed!', 26, 36);
+    c.fillStyle = n ? '#ffc857' : '#a9b1d6'; c.fillText(n ? `${P.id ? 'Enter' : 'Space'}: Send x${n}` : `Send: ${P.charges * 2}/2 rare`, 26, 63);
+  }
+  if (B && P.over) {
+    box(c, '#0e1226cc', width / 2 - 130, SPAN / 2 - 34, 260, 68, 14); c.textAlign = 'center'; c.font = '700 34px "Trebuchet MS",sans-serif';
+    c.fillStyle = P.over === 'bed' ? '#ffc857' : '#ff7a9c'; c.fillText(P.over === 'bed' ? 'In bed!' : 'Caught!', width / 2, SPAN / 2 + 12);
+  }
+  c.restore();
+}
+function drawPlayer(c, P) {
+  const tile = TILE, [px, py] = spot(P.me), X = (px + .5) * tile, Y = (py + .5) * tile, moving = P.me.dir !== null, full = c.globalAlpha;
+  if (B) { c.strokeStyle = TEAM[P.id]; c.lineWidth = 4; c.beginPath(); c.ellipse(X, Y + tile * .42, tile * .42, tile * .16, 0, 0, 7); c.stroke(); }
+  if (P.slow > 0) { c.strokeStyle = '#ff3d6e'; c.lineWidth = 5; c.beginPath(); c.arc(X, Y, tile * .75, -1.57, -1.57 + 6.28 * P.slow / 1.4); c.stroke(); }
+  if (P.filter > 0) { c.strokeStyle = '#7ad7f0'; c.lineWidth = 4; c.globalAlpha = full * Math.min(1, P.filter); c.beginPath(); c.arc(X, Y, tile * .8, 0, 7); c.stroke(); }
+  const runner = drawRunner(P.hero, P.facing ?? 2, moving, P.slow > 0);
+  if ((P.fast > 0 || P.boost > 0) && moving) for (const k of [.9, .45]) { c.globalAlpha = full * (.5 - k * .35); sprite(c, px - DX[P.me.dir] * k, py - DY[P.me.dir] * k, tile, runner, 1.25); }
+  c.globalAlpha = full * (P.hidden > 0 ? .4 : 1);
+  sprite(c, px, py, tile, runner, 1.25); c.globalAlpha = full;
+}
+function drawMap(c, width, P, at) { // the whole dive at a glance; walls stay a secret
+  const { m } = G, k = 5, w = m.size * k, h = m.deep * k, left = width - w - 12, top = 12;
+  c.globalAlpha = .85; box(c, '#0e1226', left - 3, top - 3, w + 6, h + 6, 6);
+  for (let y = 0; y < m.deep; y++) { c.fillStyle = tint('side', y); c.fillRect(left, top + y * k, w, k + .5); }
+  c.globalAlpha = 1;
+  const mark = ([x, y], color, r) => { dot(c, INK, left + (x + .5) * k, top + (y + .5) * k, r + 1.5); dot(c, color, left + (x + .5) * k, top + (y + .5) * k, r); };
+  for (const p of P.pages) mark(at(p), '#ffc857', 3);
+  const [bx, by] = at(P.bed); box(c, '#ffc857', left + bx * k - 3, top + by * k - 2, 11, 8, 2);
+  for (const f of G.foes) mark(spot(f), B ? TEAM[prey(f)] : f.kind === 'phone' ? '#ff3d6e' : '#9d6bff', 3.5);
+  if (B) mark(spot(B.players[1 - P.id].me), '#fff3e0', 2.5);
+  mark(spot(P.me), '#ffffff', 4 + Math.sin(time * 6));
 }
 function drawStrip() { // the whole game in one picture
   const c = prepare($('hero'), 420, 130), x = ((time * .9) % 7) - .6;
@@ -398,15 +486,16 @@ function drawStrip() { // the whole game in one picture
 /* ---------- loop and input ---------- */
 let last = 0;
 function frame(now) {
-  const dt = Math.min(.05, (now - last) / 1000); last = now; time += dt; // rAF stops in hidden tabs, so the game pauses too
+  const dt = Math.min(.05, (now - last) / 1000); last = now; time += dt; requestAnimationFrame(frame); // rAF stops in hidden tabs, so the game pauses too
   if (!$('title').hidden) drawStrip();
+  if (!$('battle').hidden) { portrait($('pick1').firstElementChild, save.battleHero, false); portrait($('pick2').firstElementChild, rivalHero, false); }
   if (!$('menu').hidden) HEROES.forEach((h, i) => portrait($('heroes').children[i].firstChild, h.id, i > 0 && !save.stars[i - 1]));
   if (G?.joined && !$('over').hidden) portrait($('unlockArt'), G.joined.id, false);
   if (G && !$('game').hidden) { update(dt); if (!$('game').hidden) drawBoard(); }
-  requestAnimationFrame(frame);
 }
 function update(dt) {
   fx = fx.filter(r => (r.t += dt * 1.8) < 1); floats = floats.filter(f => (f.t -= dt) > 0);
+  if (B) return updateBattle(dt);
   if (G.over) {
     G.ending -= dt;
     if (G.over === 'caught' && G.ending <= 2) {
@@ -419,19 +508,23 @@ function update(dt) {
   }
   if (!G.ready) return;
   if (held.length) press(G, held.at(-1));
-  tick(G, dt).forEach(react);
+  tick(G, dt).forEach(e => react(e));
   $('timer').textContent = `${Math.floor(G.time)}s`;
-  const gap = G.stun > 0 || G.hidden > 0 ? 9 : Math.min(...G.foes.map(f => f.gap));
-  G.danger = Math.max(0, Math.min(1, (4 - gap) / 3));
-  if (G.danger > 0 && (G.beat -= dt) <= 0) { G.beat = .75 - .45 * G.danger; beep(62, .12, 0, 'sine', .12 + .2 * G.danger); }
-  if (gap < 1.15) G.closeCall = true;
-  else if (G.closeCall && gap > 2.2) { G.closeCall = false; if (G.stun <= 0) float('Close call!', ...place(G.m, G.me)); }
+  hud(); mood(G, dt, G.foes);
+}
+function mood(P, dt, hunting) { // heartbeat, close calls, and a word when the water changes
+  const gap = P.stun > 0 || P.hidden > 0 ? 9 : Math.min(9, ...hunting.map(f => f.gap ?? 9)), [x, y] = spot(P.me), zone = zoneAt(y);
+  P.danger = Math.max(0, Math.min(1, (4 - gap) / 3));
+  if (zone > P.zone) { P.zone = zone; float(`${ZONES[zone].name}, ${ZONES[zone].hour}`, x, y - 1); beep(330 - zone * 50, .5, 0, 'sine', .08); }
+  if (P.danger > 0 && (P.beat -= dt) <= 0) { P.beat = .75 - .45 * P.danger; beep(62, .12, 0, 'sine', .12 + .2 * P.danger); }
+  if (gap < 1.15) P.closeCall = true;
+  else if (P.closeCall && gap > 2.2) { P.closeCall = false; if (P.stun <= 0) float('Close call!', x, y); }
 }
 
 $('daily').onclick = () => start('daily', 2);
 $('overtime').onclick = () => start('overtime', 5);
-$('again').onclick = () => start(...G.next);
-$('home').onclick = $('quit').onclick = () => { G = null; show('menu'); };
+$('again').onclick = () => B ? battleAgain() : start(...G.next);
+$('home').onclick = $('quit').onclick = () => { if (B) return openLobby(); G = null; show('menu'); };
 $('skill').onclick = () => { skill(); $('skill').blur(); };
 $('start').onclick = () => { show('menu'); $('play').focus(); };
 $('back').onclick = () => show('title');
@@ -441,18 +534,26 @@ $('mute').onclick = () => { save.muted = !save.muted; store(); muteText(); $('mu
 $('share').onclick = async () => {
   const link = location.protocol.startsWith('http') ? `\n${location.href}` : '';
   const result = G.over === 'bed' ? `in bed after ${G.time.toFixed(1)}s ${'⭐'.repeat(stars(G))}` : `my ${G.by} caught me`;
-  try { await navigator.clipboard.writeText(`One More Scroll, ${nightTitle()}: ${result}\nThe Feed guessed ${G.called} of my ${G.turns} turns.${link}`); $('share').textContent = 'Copied'; }
+  const text = B ? `One More Scroll battle: ${label(0)} ${B.wins[0]}, ${label(1)} ${B.wins[1]}.${link}`
+    : `One More Scroll, ${nightTitle()}: ${result}\nThe Feed guessed ${G.called} of my ${G.turns} turns. Blue is where I surprised it.\n${G.trail.map(hit => hit ? '🟥' : '🟦').join('')}${link}`;
+  try { await navigator.clipboard.writeText(text); $('share').textContent = 'Copied'; }
   catch { $('share').textContent = 'Could not copy'; }
   setTimeout(() => $('share').textContent = 'Copy result', 1500);
 };
 const KEYS = { arrowup: 0, w: 0, arrowright: 1, d: 1, arrowdown: 2, s: 2, arrowleft: 3, a: 3 };
+// On one keyboard, W A S D and Space are player one; arrows and Enter are player two.
+const hand = e => e.key.startsWith('Arrow') || e.key === 'Enter' ? 1 : 0;
 addEventListener('keydown', e => {
   if ($('game').hidden || e.ctrlKey || e.metaKey || e.altKey) return;
-  const dir = KEYS[e.key.toLowerCase()];
-  if (dir !== undefined) { e.preventDefault(); if (!e.repeat) { held = [...held.filter(d => d !== dir), dir]; steer(dir); } }
-  else if (e.key === ' ' && document.activeElement.tagName !== 'BUTTON') { e.preventDefault(); if (!e.repeat) skill(); }
+  const dir = KEYS[e.key.toLowerCase()], who = B?.local ? hand(e) : B?.me;
+  if (dir !== undefined) {
+    e.preventDefault();
+    if (e.repeat) return;
+    const key = B?.local ? [who, dir] : dir;
+    held = [...held.filter(h => String(h) !== String(key)), key]; steer(dir, who);
+  } else if ((e.key === ' ' || (B?.local && e.key === 'Enter')) && document.activeElement.tagName !== 'BUTTON') { e.preventDefault(); if (!e.repeat) skill(who); }
 });
-addEventListener('keyup', e => { const dir = KEYS[e.key.toLowerCase()]; held = held.filter(d => d !== dir); });
+addEventListener('keyup', e => { const dir = KEYS[e.key.toLowerCase()], key = String(B?.local ? [hand(e), dir] : dir); held = held.filter(h => String(h) !== key); });
 addEventListener('blur', () => held = []);
 document.querySelectorAll('[data-dir]').forEach(b => b.onpointerdown = () => steer(+b.dataset.dir));
 let touch = null;

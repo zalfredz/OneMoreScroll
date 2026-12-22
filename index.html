@@ -13,7 +13,7 @@
   <section id="title">
     <h1><img src="logo.svg" alt="One More Scroll" width="640" height="330"></h1>
     <canvas id="hero" aria-hidden="true"></canvas>
-    <p class="lead">Grab your homework. Get to bed.<br>Don't let your phone catch you.</p>
+    <p class="lead">Grab your homework. Dive down to bed.<br>Turn where your phone does not expect you.</p>
     <button class="primary big" id="start">Start</button>
   </section>
 
@@ -28,11 +28,29 @@
       <button id="overtime"><b>Overtime</b><span id="overtimeInfo"></span></button>
     </div>
     <button class="primary big" id="play"></button>
+    <button class="big" id="toBattle">Battle a friend</button>
     <p class="small">Arrow keys, WASD or swipe to run. Space for your skill.</p>
     <div class="row">
       <button class="quiet" id="back">Title screen</button>
       <button class="quiet" id="forget">Make the Feed forget me</button>
     </div>
+  </section>
+
+  <section id="battle" hidden>
+    <h2>Battle</h2>
+    <p>Same maze, same homework. First to bed wins, and a caught runner is out. Best of three.</p>
+    <div class="row" id="picks">
+      <button id="pick1"><canvas aria-hidden="true"></canvas><b></b><span>You. Tap to change</span></button>
+      <button id="pick2"><canvas aria-hidden="true"></canvas><b></b><span>Player 2. Tap to change</span></button>
+    </div>
+    <p class="small">Rare turns fill your <b>Send</b>. Use it and your phone hunts your rival instead of you.</p>
+    <button class="primary big" id="local">Play on one keyboard</button>
+    <p class="small" id="localKeys">Player 1: W A S D and Space. Player 2: arrow keys and Enter.</p>
+    <button id="hostGame" class="big">Invite a friend online</button>
+    <div id="invite" hidden><strong id="code"></strong><button id="copyLink">Copy invite</button></div>
+    <form id="join"><input id="joinCode" maxlength="5" placeholder="Friend's code" aria-label="Battle code from a friend" autocomplete="off" autocapitalize="characters" spellcheck="false"><button>Join</button></form>
+    <p id="netNote" aria-live="polite"></p>
+    <button class="quiet" id="leaveLobby">All nights</button>
   </section>
 
   <section id="game" hidden>
@@ -76,5 +94,6 @@
 </main>
 <script src="core.js"></script>
 <script src="game.js"></script>
+<script src="battle.js"></script>
 </body>
 </html>

@@ -17,7 +17,7 @@ function seeded(seed) { // mulberry32
 const step = (m, cell, d) => cell + DX[d] + DY[d] * m.size;
 const exits = (m, cell) => [0, 1, 2, 3].filter(d => m.open[step(m, cell, d)]); // the border is always wall
 function distances(m, goals) {
-  const dist = Array(m.size * m.size).fill(Infinity), queue = [...goals];
+  const dist = Array(m.open.length).fill(Infinity), queue = [...goals];
   for (const g of goals) dist[g] = 0;
   for (const c of queue) for (const d of exits(m, c)) {
     const n = step(m, c, d);
@@ -25,10 +25,10 @@ function distances(m, goals) {
   }
   return dist;
 }
-function makeMaze(size, rand) {
-  const m = { size, open: Array(size * size).fill(false) };
+function makeMaze(size, deep, rand) { // size = squares across, deep = squares down
+  const m = { size, deep, open: Array(size * deep).fill(false) };
   const pick = list => list[Math.floor(rand() * list.length)];
-  const inside = (c, d) => { const x = c % size + DX[d] * 2, y = Math.floor(c / size) + DY[d] * 2; return x > 0 && y > 0 && x < size - 1 && y < size - 1; };
+  const inside = (c, d) => { const x = c % size + DX[d] * 2, y = Math.floor(c / size) + DY[d] * 2; return x > 0 && y > 0 && x < size - 1 && y < deep - 1; };
   const two = (c, d) => step(m, step(m, c, d), d);
   const stack = [size + 1];
   m.open[size + 1] = true;
@@ -40,7 +40,7 @@ function makeMaze(size, rand) {
     stack.push(two(c, d));
   }
   // Open every dead end, plus a few extra walls: there is always another way round.
-  for (let y = 1; y < size; y += 2) for (let x = 1; x < size; x += 2) {
+  for (let y = 1; y < deep; y += 2) for (let x = 1; x < size; x += 2) {
     const c = y * size + x, shut = [0, 1, 2, 3].filter(d => inside(c, d) && !m.open[step(m, c, d)]);
     if (shut.length && (exits(m, c).length < 2 || rand() < .3)) m.open[step(m, c, pick(shut))] = true;
   }
@@ -82,7 +82,7 @@ function predict(brain, s) {
   }
   const top = mix.indexOf(Math.max(...mix));
   const loudest = voices.sort((a, b) => b.w * b.p[top] - a.w * a.p[top])[0];
-  return { dir: s.legal[top], sure: sum ? mix[top] / sum : 1 / s.legal.length, why: loudest?.name, share: loudest?.p[top] };
+  return { dir: s.legal[top], odds: Object.fromEntries(s.legal.map((d, i) => [d, sum ? mix[i] / sum : 1 / s.legal.length])), sure: sum ? mix[top] / sum : 1 / s.legal.length, why: loudest?.name, share: loudest?.p[top] };
 }
 function learn(brain, s, dir) {
   const i = s.legal.indexOf(dir);
@@ -104,38 +104,39 @@ function learn(brain, s, dir) {
 
 /* ---------- a night ---------- */
 const RUN = 5; // your speed, squares per second
+const BATTLE = -1, RARE = .35; // a turn the Feed gave 35% or less is a rare one
 function nightRules(n) { // 0 = Monday ... 4 = Friday, then overtime
+  if (n === BATTLE) return { size: 21, deep: 35, pages: 4, phone: 3.4, tablet: 0, ahead: 4, cool: 2, dark: false };
   const at = list => list[Math.min(n, list.length - 1)], extra = Math.max(0, n - 4);
   return {
-    size: at([11, 13, 15, 15, 17]), pages: at([2, 3, 3, 3, 3, 4]),
-    phone: Math.min(4.7, at([3.1, 3.5, 2.9, 3.1, 3.5]) + extra * .1), tablet: n >= 2 ? Math.min(3.6, 1.4 + n * .22) : 0,
+    size: at([15, 17, 19, 19, 21]), deep: at([19, 25, 29, 33, 37]), pages: at([2, 3, 3, 3, 3, 4]), // every night goes deeper
+    phone: Math.min(4.7, at([3.1, 3.5, 2.9, 3, 3.1]) + extra * .1), tablet: n >= 2 ? Math.min(3.6, 1.4 + n * .22) : 0,
     ahead: at([4, 4, 3, 3, 3]),   // squares of warning before a predicted junction
     cool: at([3, 2, 2, 2, 1.4]),  // seconds between traps
     dark: n === 3 || (n > 5 && n % 3 === 0),
   };
 }
 function newNight(n, seed, brain, hero = 'kiko') {
-  const rules = nightRules(n), rand = seeded(seed), m = makeMaze(rules.size, rand), { size } = m;
-  const cells = m.open.flatMap((o, c) => o ? [c] : []);
-  const corners = [size + 1, 2 * size - 2, (size - 2) * size + 1, (size - 1) * size - 2];
-  const start = corners.splice(Math.floor(rand() * 4), 1)[0], away = distances(m, [start]);
-  const bed = corners[Math.floor(rand() * 3)], pages = new Set();
-  for (let gap = 5, tries = 0; pages.size < rules.pages; tries++) {
+  const rules = nightRules(n), rand = seeded(seed), m = makeMaze(rules.size, rules.deep, rand), { size, deep } = m;
+  const cells = m.open.flatMap((o, c) => o ? [c] : []), odd = () => 1 + 2 * Math.floor(rand() * (size >> 1));
+  // You start at the surface, the bed is at the bottom, and there is homework at every depth between.
+  const start = size + odd(), away = distances(m, [start]), bed = (deep - 2) * size + odd(), pages = new Set();
+  for (let gap = 6, tries = 0; pages.size < rules.pages; tries++) {
     if (tries === 200) { gap--; tries = 0; }
     const c = cells[Math.floor(rand() * cells.length)], near = distances(m, [start, bed, ...pages]);
-    if (near[c] >= gap) pages.add(c);
+    if (near[c] >= gap && Math.floor(c / size / deep * rules.pages) === pages.size) pages.add(c);
   }
   // Par: a clean greedy route, with room left for running away
   let route = 0, at = start;
   for (const left = new Set(pages); left.size;) { const d = distances(m, [at]); at = [...left].sort((a, b) => d[a] - d[b])[0]; route += d[at]; left.delete(at); }
   route += distances(m, [at])[bed];
-  const far = [...cells].sort((a, b) => away[b] - away[a]);
+  const near = [...cells].sort((a, b) => away[a] - away[b]), lurk = squares => near.find(c => away[c] >= squares);
   const G = {
     n, rules, m, brain, hero, pages, bed, me: { cell: start, dir: null, t: 0 }, want: null, wantAge: 0, hist: [], traps: [], forecast: null,
-    foes: [{ kind: 'phone', cell: far[0], dir: null, t: 0 }], time: 0, sinceTrap: 0, sinceFlip: 1, slow: 0, stun: 1.5, charges: n < 2 ? 1 : 2, fast: 0, hidden: 0, filter: 0,
-    turns: 0, called: 0, hits: 0, par: Math.ceil(route / RUN * 2.5), over: null,
+    foes: [{ kind: 'phone', cell: lurk(14), dir: null, t: 0 }], time: 0, sinceTrap: 0, sinceFlip: 1, slow: 0, stun: 1.5, charges: n < 2 ? 1 : n < 4 ? 2 : 3, fast: 0, boost: 0, hidden: 0, filter: 0,
+    turns: 0, called: 0, hits: 0, trail: [], rarest: 1, par: Math.ceil(route / RUN * 2.5), over: null,
   };
-  if (rules.tablet) G.foes.push({ kind: 'tablet', cell: far[Math.floor(far.length * .4)], dir: null, t: 0 });
+  if (rules.tablet) G.foes.push({ kind: 'tablet', cell: lurk(deep), dir: null, t: 0 });
   for (const f of G.foes) f.home = f.cell;
   return G;
 }
@@ -178,9 +179,13 @@ function turned(G, cell, from, dir, events) {
   if (s.legal.length < 2) return;
   if (f) {
     const hit = f.guess.dir === dir;
-    G.turns++; G.brain.turns++;
+    G.turns++; G.brain.turns++; G.trail.push(hit);
     if (hit) { G.called++; G.brain.hits++; }
-    else if (f.trap) events.push({ type: 'dodge', guess: f.guess });
+    else {
+      const odds = f.guess.odds[dir], rare = odds <= RARE;
+      if (rare) { G.boost = .9; G.rarest = Math.min(G.rarest, odds); if (G.n === BATTLE) G.charges = Math.min(3, G.charges + .5); }
+      if (rare || f.trap) events.push({ type: 'dodge', odds, rare });
+    }
     G.forecast = null;
   }
   learn(G.brain, s, dir);
@@ -206,7 +211,7 @@ function arrive(G, events) {
 }
 function movePlayer(G, dt, events) {
   const { m, me } = G;
-  let go = RUN * (G.fast > 0 ? 1.7 : G.slow > 0 ? .3 : 1) * dt;
+  let go = RUN * (G.fast > 0 ? 1.7 : G.slow > 0 ? .3 : G.boost > 0 ? 1.35 : 1) * dt;
   if (me.dir !== null && me.t > 0 && G.want === back(me.dir) && G.sinceFlip > .3) { // turn round mid-corridor, but not every frame
     me.cell = step(m, me.cell, me.dir); me.dir = back(me.dir); me.t = 1 - me.t; G.want = null; G.sinceFlip = 0; G.facing = me.dir; G.forecast = null;
     lookAhead(G, events);
@@ -236,12 +241,14 @@ function predictedSpot(G) {
 }
 function moveFoe(G, foe, dt) {
   const { m, me } = G;
-  let go = dt * (foe.kind === 'phone' ? Math.min(4.8, G.rules.phone + G.time * .012) : G.rules.tablet);
+  // Far behind, off your screen, a screen hurries: a deep maze must not let you simply outrun it.
+  let go = dt * (foe.behind > 11 ? 4.9 : foe.kind === 'phone' ? Math.min(4.8, G.rules.phone + G.time * .012) : G.rules.tablet);
   while (go > 0) {
     if (foe.dir === null) {
       let target = me.dir !== null && me.t > .5 ? step(m, me.cell, me.dir) : me.cell;
       if (G.hidden > 0) target = G.lastSeen;
       let dist = distances(m, [target]);
+      foe.behind = dist[foe.cell];
       if (G.hidden <= 0 && foe.kind === 'tablet' && dist[foe.cell] > 4) dist = distances(m, [predictedSpot(G)]);
       if (dist[foe.cell] === 0) return;
       foe.dir = exits(m, foe.cell).sort((a, b) => dist[step(m, foe.cell, a)] - dist[step(m, foe.cell, b)])[0];
@@ -251,27 +258,60 @@ function moveFoe(G, foe, dt) {
     go -= need; foe.cell = step(m, foe.cell, foe.dir); foe.t = 0; foe.dir = null;
   }
 }
+function tickRunner(G, dt, events) {
+  G.time += dt; G.sinceTrap += dt; G.sinceFlip += dt; G.wantAge += dt; G.slow -= dt; G.stun -= dt; G.fast -= dt; G.boost -= dt; G.hidden -= dt; G.filter -= dt;
+  G.traps = G.traps.filter(t => (t.left -= dt) > 0);
+  movePlayer(G, dt, events);
+}
+function chase(G, foe, dt, events) {
+  foe.nap = (foe.nap || 0) - dt;
+  if (G.stun <= 0 && foe.nap <= 0) moveFoe(G, foe, dt);
+  const [x, y] = place(G.m, G.me), [fx, fy] = place(G.m, foe);
+  foe.gap = Math.hypot(fx - x, fy - y);
+  if (foe.gap >= .55 || G.stun > 0 || G.hidden > 0 || foe.nap > 0) return;
+  G.over = 'caught'; G.by = foe.kind;
+  G.left = distances(G.m, goals(G))[G.me.cell];
+  events.push({ type: 'caught' });
+}
 function tick(G, dt) {
   const events = [];
   if (G.over) return events;
-  G.time += dt; G.sinceTrap += dt; G.sinceFlip += dt; G.wantAge += dt; G.slow -= dt; G.stun -= dt; G.fast -= dt; G.hidden -= dt; G.filter -= dt;
-  G.traps = G.traps.filter(t => (t.left -= dt) > 0);
-  movePlayer(G, dt, events);
-  if (G.over) return events;
-  const [x, y] = place(G.m, G.me);
-  for (const foe of G.foes) {
-    foe.nap = (foe.nap || 0) - dt;
-    if (G.stun <= 0 && foe.nap <= 0) moveFoe(G, foe, dt);
-    const [fx, fy] = place(G.m, foe);
-    foe.gap = Math.hypot(fx - x, fy - y);
-    if (foe.gap < .55 && G.stun <= 0 && G.hidden <= 0 && foe.nap <= 0) {
-      G.over = 'caught'; G.by = foe.kind;
-      G.left = distances(G.m, goals(G))[G.me.cell];
-      events.push({ type: 'caught' });
-      return events;
-    }
-  }
+  tickRunner(G, dt, events);
+  for (const foe of G.foes) if (!G.over) chase(G, foe, dt, events);
   return events;
+}
+
+/* ---------- battle ----------
+   Two nights on one seed: same maze, same start, same homework, same bed. Each runner has a phone
+   that hunts only them, until they Send it: then it hunts their rival for a while. */
+const SEND = 7;
+function newBattle(seed, heroes, brains) {
+  const players = heroes.map((hero, i) => newNight(BATTLE, seed, brains[i], hero));
+  const foes = players.map((p, owner) => ({ ...p.foes[0], owner, sent: 0 }));
+  for (const p of players) { p.foes = foes; p.m = players[0].m; p.charges = 1; }
+  return { players, foes };
+}
+const prey = foe => foe.sent > 0 ? 1 - foe.owner : foe.owner;
+function tickBattle(B, dt) { // returns the events of each player
+  const events = [[], []];
+  // Both runners move before anyone is judged, so a photo finish does not favour player one.
+  B.players.forEach((p, i) => tickRunner(p, dt, events[i]));
+  if (B.players.some(p => p.over)) return events;
+  for (const foe of B.foes) { foe.sent -= dt; chase(B.players[prey(foe)], foe, dt, events[prey(foe)]); }
+  return events;
+}
+function send(B, i) {
+  const p = B.players[i], hunting = B.foes.filter(f => prey(f) === i);
+  if (p.charges < 1 || !hunting.length || B.players.some(q => q.over)) return false;
+  p.charges--;
+  for (const f of hunting) { f.sent = f.owner === i ? SEND : 0; f.nap = .6; } // a beat of warning before it turns
+  return true;
+}
+// 0 or 1 for the winner, null for a draw, undefined while the round is on.
+function winner({ players: [a, b] }) {
+  if (!a.over && !b.over) return undefined;
+  const score = p => p.over === 'bed' ? 1 : p.over === 'caught' ? -1 : 0;
+  return score(a) === score(b) ? null : score(a) > score(b) ? 0 : 1;
 }
 function press(G, dir) { G.want = dir; G.wantAge = 0; }
 // One skill per runner. Each returns the events it caused.
@@ -307,4 +347,4 @@ function useSkill(G) {
 }
 const stars = G => G.over === 'bed' ? 1 + (G.hits === 0) + (G.time <= G.par) : 0;
 
-if (typeof module !== 'undefined') module.exports = { NAMES, seeded, step, exits, back, distances, makeMaze, newBrain, predict, learn, newNight, tick, press, useSkill, SKILLS, stars, goals, place };
+if (typeof module !== 'undefined') module.exports = { NAMES, seeded, step, exits, back, distances, makeMaze, newBrain, predict, learn, newNight, tick, press, useSkill, SKILLS, stars, goals, place, newBattle, tickBattle, send, prey, winner };
