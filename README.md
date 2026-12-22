@@ -42,7 +42,7 @@ Dive through three ocean regions—**Sunlit Reef (Lv 1–5)**, **Sunken City (Lv
 - **Custom Practice:** Pick any of the 15 levels, **1–5 guards**, speed (*Easy / Normal / Fast*), and lighting (*On / Off*).
 
 ### Online 1v1 — Flag Control
-- Share a **5-character room code** to play peer-to-peer online via WebRTC (PeerJS), choosing from your unlocked Story runners.
+- Share a **5-character room code** to play online across any Wi-Fi or mobile network via the built-in real-time SSE + HTTP room relay (`server.js`), choosing from your unlocked Story runners.
 - **9 capturable flags** (1 point/second each) in a mirrored arena, 60-second rounds, best of 3 wins, with 2-second respawns when caught.
 - Configure **2 to 5 guards** per room (odd counts add a neutral center-lane Watch that hunts whichever rival comes closest). Rare turns charge **Send guards** to redirect pursuing guards onto your rival.
 

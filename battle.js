@@ -1,5 +1,5 @@
 // Flag Control. The host decides captures, guard contacts, respawns and points.
-const TEAM = ['#7ad7f0', '#ffa45c'], WINS = 2, PREFIX = 'oms-flags-2-';
+const TEAM = ['#7ad7f0', '#ffa45c'], WINS = 2;
 let sinceFrame = 0, pending = [[], []];
 const label = i => i === B.me ? 'You' : heroOf(B.heroes[i]).name;
 const started = () => B.ready[0] && B.ready[1];
@@ -68,13 +68,17 @@ function tellSent(i) {
 
 // What the guest needs to draw a frame. Everything else stays with the host.
 const PLAYER = ['respawn', 'caps', 'deaths', 'echo', 'echoes', 'facing', 'slow', 'fast', 'boost', 'stun', 'charges', 'over', 'by', 'time', 'turns', 'called', 'rarest'], SPOT = ['cell', 'dir', 't'], FOE = [...SPOT, 'sent', 'sentTo', 'target', 'hunting', 'nap', 'gap'];
-function sendFrame() {
-  net.send({
+function sendFrame(force = false) {
+  if (!force && net.sendingFrame) return;
+  const payload = {
     type: 'frame', elapsed: B.elapsed, points: B.points, owners: B.flags.map(f => f.owner), ready: B.ready, events: pending[1],
     players: B.players.map(p => ({ ...Object.fromEntries(PLAYER.map(k => [k, p[k]])), me: p.me, pages: [...p.pages], traps: p.traps.map(t => ({ cell: t.cell, left: t.left, junction: t.junction })) })),
     foes: B.foes.map(f => Object.fromEntries(FOE.map(k => [k, f[k]]))),
-  });
+  };
   sinceFrame = 0; pending = [[], []];
+  const mine = net;
+  mine.sendingFrame = true;
+  mine.send(payload).finally(() => { if (net === mine) mine.sendingFrame = false; });
 }
 function applyFrame(f) {
   const copy = (to, from, keys) => { for (const k of keys) to[k] = from[k]; };
@@ -108,7 +112,7 @@ function updateBattle(dt) {
       if (net && i === 1) pending[i].push(...list);
       if (i === B.me) list.forEach(e => react(e, B.players[i]));
     });
-    if (net && (sinceFrame > 1 / 30 || winner(B) !== undefined)) sendFrame();
+    if (net && (sinceFrame > 1 / 20 || winner(B) !== undefined)) sendFrame(winner(B) !== undefined);
   }
   if (started() && !B.done) mood(G, dt, B.foes.filter(f => prey(f) === G.id));
   battleHud();
@@ -149,16 +153,7 @@ function battleAgain() {
 }
 
 /* ---------- online ---------- */
-// PeerJS finds the other browser through a free public broker; after that the two talk directly.
-function loadPeer() {
-  return window.Peer ? Promise.resolve() : new Promise((ok, no) => {
-    const s = document.createElement('script');
-    s.src = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';
-    s.integrity = 'sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu'; s.crossOrigin = 'anonymous';
-    s.onload = ok; s.onerror = () => { s.remove(); no(); };
-    document.head.append(s);
-  });
-}
+// Rooms relay over the game server via SSE + HTTP POST, so friends connect across any Wi-Fi or 4G/5G NAT.
 const ROOM_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 function newRoomCode() {
   return Array.from(crypto.getRandomValues(new Uint8Array(5)), b => ROOM_CHARS[b % ROOM_CHARS.length]).join('');
@@ -167,75 +162,76 @@ function hangUp() {
   const old = net;
   net = null;
   clearTimeout(old?.timer);
-  old?.peer?.destroy();
+  old?.es?.close();
 }
 const WHY = {
-  'peer-unavailable': 'Room not found. Check the code or ask for a new one.',
-  'browser-incompatible': 'Try Chrome, Edge, Firefox or Safari for online play.',
+  'not-found': 'Room not found. Check the code or ask for a new one.',
+  'full': 'Room is full. Ask your friend for a new code.',
+  'taken': 'Room code already in use. Please try again.',
 };
-async function connect(code, retries = 2) {
+function connect(code, retries = 2) {
   hangUp();
-  const host = !code, mine = net = { host, send: d => mine.conn?.open && mine.conn.send(d) };
+  if (!location.protocol.startsWith('http')) return openLobby('Online 1v1 needs the live web server.');
+  const host = !code, role = host ? 'host' : 'guest';
   code ||= newRoomCode();
+  const mine = net = {
+    host,
+    paired: false,
+    sendingFrame: false,
+    send: d => mine.paired && !mine.gone
+      ? fetch(`api/room/${code}?role=${role}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d) }).catch(() => {})
+      : Promise.resolve(),
+  };
   $('roomActions').hidden = $('pick1').disabled = true;
   $('cancelRoom').hidden = false;
   $('cancelRoom').focus();
   $('netNote').textContent = host ? 'Creating room…' : 'Joining room…';
   const lost = text => { if (net === mine) openLobby(text); };
-  const timeout = () => lost('Connection timed out. Check your network and try again.');
-  mine.timer = setTimeout(timeout, 18000);
-  try {
-    await loadPeer();
-    if (net !== mine) return;
-    mine.peer = host ? new Peer(PREFIX + code) : new Peer();
-  } catch { return lost('Online play needs an internet connection.'); }
-  const peer = mine.peer;
-  peer.on('error', e => {
-    if (net !== mine || mine.conn?.open) return;
-    if (host && e.type === 'unavailable-id' && retries > 0) return connect(null, retries - 1);
-    lost(WHY[e.type] ?? 'Could not connect. Try again in a moment.');
-  });
-  peer.on('disconnected', () => {
-    // Once paired, the players no longer need the room broker.
-    if (!mine.conn?.open) lost('Room disconnected. Please try again.');
-  });
-  peer.on('open', () => {
-    if (net !== mine || mine.conn) return;
-    if (!host) return wire(peer.connect(PREFIX + code, { reliable: true, serialization: 'json' }));
-    clearTimeout(mine.timer);
-    $('code').textContent = code;
-    $('invite').hidden = false;
-    $('copyCode').focus();
-    $('netNote').textContent = 'Waiting for your friend to join…';
-  });
-  peer.on('connection', conn => {
-    // Reserve the only guest slot before the data channel opens.
-    if (!host || net !== mine || mine.conn) return conn.on('open', () => conn.close());
-    mine.timer = setTimeout(timeout, 18000);
-    wire(conn);
-  });
-  function wire(conn) {
-    mine.conn = conn;
-    conn.on('open', () => {
-      if (net !== mine) return;
+  mine.timer = setTimeout(() => lost('Connection timed out. Check your network and try again.'), 18000);
+  function onLeave() {
+    if (net !== mine || mine.gone) return;
+    mine.es?.close();
+    if (!B) return lost('Room closed. Ask your friend for a new code.');
+    if ($('over').hidden) return lost('Your rival left the battle.');
+    mine.gone = true;
+    $('again').textContent = 'Your rival left';
+    $('again').disabled = true;
+  }
+  const es = mine.es = new EventSource(`api/room/${code}?role=${role}`);
+  es.onmessage = ev => {
+    if (net !== mine || mine.gone) return;
+    let d;
+    try { d = JSON.parse(ev.data); } catch { return; }
+    if (d.type === 'err') {
+      es.close();
+      if (host && d.code === 'taken' && retries > 0) return connect(null, retries - 1);
+      return lost(WHY[d.code] ?? 'Could not connect. Try again in a moment.');
+    }
+    if (d.type === 'ready' && host) {
+      clearTimeout(mine.timer);
+      $('code').textContent = code;
+      $('invite').hidden = false;
+      $('copyCode').focus();
+      $('netNote').textContent = 'Waiting for your friend to join…';
+      return;
+    }
+    if (d.type === 'joined') {
+      mine.paired = true;
+      clearTimeout(mine.timer);
       $('netNote').textContent = 'Connected. Starting…';
       if (!host) mine.send({ type: 'hello', hero: save.battleHero });
-    });
-    conn.on('data', d => {
-      if (net !== mine || mine.gone) return;
-      (host ? fromGuest : fromHost)(d);
-    });
-    function onLeave() {
-      if (net !== mine || mine.gone) return;
-      if (!B) return lost('Room full or closed. Ask your friend for a new code.');
-      if ($('over').hidden) return lost('Your rival left the battle.');
-      mine.gone = true;
-      $('again').textContent = 'Your rival left';
-      $('again').disabled = true;
+      return;
     }
-    conn.on('close', onLeave);
-    conn.on('error', onLeave);
-  }
+    if (d.type === 'leave') return onLeave();
+    (host ? fromGuest : fromHost)(d);
+  };
+  es.onerror = () => {
+    if (net !== mine || mine.gone) return;
+    if (es.readyState === EventSource.CLOSED) {
+      if (mine.paired) onLeave();
+      else lost('Could not connect to server. Try again.');
+    }
+  };
 }
 function fromGuest(d) { // never trust the other side: only known moves get through
   if (d?.type === 'hello' && !B) { newMatch(0, [save.battleHero, heroOf(d.hero) ? d.hero : 'kiko']); startRound(); }
