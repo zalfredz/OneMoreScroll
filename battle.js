@@ -1,8 +1,7 @@
 // Flag Control. The host decides captures, guard contacts, respawns and points.
-// Local: split screen, one keyboard. Online: the host's browser runs the round and streams it to the guest.
 const TEAM = ['#7ad7f0', '#ffa45c'], WINS = 2, PREFIX = 'oms-flags-2-';
-let rivalHero = 'mochi', sinceFrame = 0, pending = [[], []];
-const label = i => B.local ? `${heroOf(B.heroes[i]).name} (P${i + 1})` : i === B.me ? 'You' : heroOf(B.heroes[i]).name;
+let sinceFrame = 0, pending = [[], []];
+const label = i => i === B.me ? 'You' : heroOf(B.heroes[i]).name;
 const started = () => B.ready[0] && B.ready[1];
 
 function openLobby(note = '') {
@@ -10,17 +9,22 @@ function openLobby(note = '') {
   save.battleHero ??= save.hero;
   show('battle');
   $('netNote').textContent = note;
-  $('invite').hidden = true;
-  drawPicks();
+  $('invite').hidden = $('cancelRoom').hidden = true;
+  $('roomActions').hidden = $('pick1').disabled = false;
+  $('code').textContent = '';
+  $('copyCode').textContent = 'Copy code';
+  if (!note) $('joinCode').value = '';
+  drawPick();
+  $('hostGame').focus();
 }
-function drawPicks() {
+function drawPick() {
   $('pick1').querySelector('b').textContent = heroOf(save.battleHero).name;
-  $('pick2').querySelector('b').textContent = heroOf(rivalHero).name;
 }
 const nextHero = id => HEROES[(HEROES.findIndex(h => h.id === id) + 1) % HEROES.length].id;
 
-function newMatch(local, me, heroes) {
-  B = { local, me, heroes, guards: Number($('guards').value), wins: [0, 0], round: 0, brains: [newBrain(), newBrain()] };
+function newMatch(me, heroes) {
+  clearTimeout(net.timer);
+  B = { me, heroes, guards: Number($('guards').value), wins: [0, 0], round: 0, brains: [newBrain(), newBrain()] };
 }
 function startRound(seed = Math.floor(Math.random() * 2 ** 31)) {
   if (Math.max(...B.wins) >= WINS) { B.wins = [0, 0]; B.round = 0; }
@@ -35,9 +39,7 @@ function startRound(seed = Math.floor(Math.random() * 2 ** 31)) {
   if (net?.host) net.send({ type: 'round', seed, guards: B.guards, heroes: B.heroes, wins: B.wins, round: B.round });
 }
 function waiting() {
-  $('cardGo').textContent = B.local
-    ? B.ready.map((r, i) => `${label(i)}: ${r ? 'ready!' : i ? 'press an arrow key' : 'press W, A, S or D'}`).join('  ·  ')
-    : B.ready[B.me] ? 'Waiting for your rival...' : matchMedia('(pointer:coarse)').matches ? 'Swipe or tap an arrow when you are ready' : 'Press a direction when you are ready';
+  $('cardGo').textContent = B.ready[B.me] ? 'Waiting for your rival...' : matchMedia('(pointer:coarse)').matches ? 'Swipe or tap an arrow when you are ready' : 'Press a direction when you are ready';
 }
 function battleSteer(i, dir) {
   const guest = net && !net.host;
@@ -57,7 +59,7 @@ function tellSent(i) {
   if (net?.host) net.send({ type: 'sent', i });
   const [x, y] = spot(B.players[1 - i].me);
   ring(x, y, TEAM[i], 3); beep(400, .1, 0, 'square', .06); beep(800, .15, .1, 'square', .06);
-  say(B.local ? `${label(i)} sent the phones after ${label(1 - i)}!` : i === B.me ? "Sent! Now it is your rival's problem." : 'Your rival sent the phones after you. Run!');
+  say(i === B.me ? "Sent! Now it is your rival's problem." : 'Your rival sent the phones after you. Run!');
 }
 
 // What the guest needs to draw a frame. Everything else stays with the host.
@@ -97,22 +99,21 @@ function updateBattle(dt) {
     glide(dt);
     if (held.length && !B.done && sinceFrame > .2) { sinceFrame = 0; battleSteer(B.me, held.at(-1)); }
   } else if (!B.done) {
-    if (B.local) held.forEach(([i, dir]) => press(B.players[i], dir));
-    else if (held.length) press(G, held.at(-1));
+    if (held.length) press(G, held.at(-1));
     if (started()) tickBattle(B, dt).forEach((list, i) => {
       if (net && i === 1) pending[i].push(...list);
-      if (B.local || i === B.me) list.forEach(e => react(e, B.players[i]));
+      if (i === B.me) list.forEach(e => react(e, B.players[i]));
     });
     if (net && (sinceFrame > 1 / 30 || winner(B) !== undefined)) sendFrame();
   }
-  if (started() && !B.done) for (const p of B.players) if (B.local || p === G) mood(p, dt, B.foes.filter(f => prey(f) === p.id));
+  if (started() && !B.done) mood(G, dt, B.foes.filter(f => prey(f) === G.id));
   battleHud();
   if (winner(B) === undefined) return;
   if (!B.done) { B.done = true; B.ending = 1.6; if (winner(B) !== null) B.wins[winner(B)]++; }
   else if ((B.ending -= dt) <= 0) finishBattle();
 }
 function battleHud() {
-  const teamName = i => B.local ? 'P' + (i+1) : B.me === i ? 'You' : 'Rival';
+  const teamName = i => B.me === i ? 'You' : 'Rival';
   const heldBy = i => B.flags.filter(f => f.owner === i).length;
   $('nightName').textContent = `${teamName(0)}  ${B.points[0]} · ⚑${heldBy(0)}`;
   $('timer').textContent = `⚑${heldBy(1)} · ${B.points[1]}  ${teamName(1)}`;
@@ -135,7 +136,6 @@ function finishBattle() {
   ).join('');
   $('again').textContent = over ? 'Rematch' : 'Next round'; $('again').disabled = true;
   $('home').textContent = 'Leave battle';
-  // Enter is also player two's Send: wait a moment so a late press does not skip the result.
   const round = B;
   setTimeout(() => { if (B === round && B.done && net?.gone !== true) { $('again').disabled = false; $('again').focus(); } }, 700);
 }
@@ -155,43 +155,86 @@ function loadPeer() {
     document.head.append(s);
   });
 }
-function hangUp() { const old = net; net = null; old?.peer?.destroy(); }
-const WHY = { 'peer-unavailable': 'No battle with that code. Check it, or ask your friend for a new one.', 'browser-incompatible': 'This browser cannot play online. Try Chrome, Edge, Firefox or Safari.' };
-async function connect(code) { // no code: host a new battle
+const ROOM_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+function newRoomCode() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(5)), b => ROOM_CHARS[b % ROOM_CHARS.length]).join('');
+}
+function hangUp() {
+  const old = net;
+  net = null;
+  clearTimeout(old?.timer);
+  old?.peer?.destroy();
+}
+const WHY = {
+  'peer-unavailable': 'Room not found. Check the code or ask for a new one.',
+  'browser-incompatible': 'Try Chrome, Edge, Firefox or Safari for online play.',
+};
+async function connect(code, retries = 2) {
   hangUp();
-  const host = !code, mine = net = { host, peer: null, conn: null, send: d => mine.conn?.open && mine.conn.send(d) };
-  code ||= Array.from(crypto.getRandomValues(new Uint8Array(5)), b => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[b % 31]).join('');
-  $('invite').hidden = true;
-  $('netNote').textContent = host ? 'Opening a battle...' : 'Looking for your friend...';
+  const host = !code, mine = net = { host, send: d => mine.conn?.open && mine.conn.send(d) };
+  code ||= newRoomCode();
+  $('roomActions').hidden = $('pick1').disabled = true;
+  $('cancelRoom').hidden = false;
+  $('cancelRoom').focus();
+  $('netNote').textContent = host ? 'Creating room…' : 'Joining room…';
   const lost = text => { if (net === mine) openLobby(text); };
-  try { await loadPeer(); } catch { return lost('Online play needs an internet connection.'); }
-  if (net !== mine) return; // left the lobby meanwhile
-  const peer = mine.peer = host ? new Peer(PREFIX + code) : new Peer();
-  let open = false; // once the invite is out, a dropped broker connection is only a hiccup
-  peer.on('disconnected', () => { if (host && open && net === mine && !mine.conn?.open) setTimeout(() => { if (net === mine && !peer.destroyed) peer.reconnect(); }, 2000); });
-  peer.on('error', e => { if (!mine.conn?.open && !(host && open)) lost(WHY[e.type] ?? 'Could not connect. Try again in a moment.'); });
+  const timeout = () => lost('Connection timed out. Check your network and try again.');
+  mine.timer = setTimeout(timeout, 18000);
+  try {
+    await loadPeer();
+    if (net !== mine) return;
+    mine.peer = host ? new Peer(PREFIX + code) : new Peer();
+  } catch { return lost('Online play needs an internet connection.'); }
+  const peer = mine.peer;
+  peer.on('error', e => {
+    if (net !== mine || mine.conn?.open) return;
+    if (host && e.type === 'unavailable-id' && retries > 0) return connect(null, retries - 1);
+    lost(WHY[e.type] ?? 'Could not connect. Try again in a moment.');
+  });
+  peer.on('disconnected', () => {
+    // Once paired, the players no longer need the room broker.
+    if (!mine.conn?.open) lost('Room disconnected. Please try again.');
+  });
   peer.on('open', () => {
-    open = true;
     if (net !== mine || mine.conn) return;
     if (!host) return wire(peer.connect(PREFIX + code, { reliable: true, serialization: 'json' }));
-    $('invite').hidden = false; $('code').textContent = code;
-    $('netNote').textContent = 'Send the code to a friend. The battle starts when they join.';
+    clearTimeout(mine.timer);
+    $('code').textContent = code;
+    $('invite').hidden = false;
+    $('copyCode').focus();
+    $('netNote').textContent = 'Waiting for your friend to join…';
   });
-  if (host) peer.on('connection', c => { if (mine.conn?.open) c.on('open', () => c.close()); else wire(c); });
-  else setTimeout(() => { if (!mine.conn?.open) lost('Could not reach your friend. Some networks block direct connections.'); }, 15000);
+  peer.on('connection', conn => {
+    // Reserve the only guest slot before the data channel opens.
+    if (!host || net !== mine || mine.conn) return conn.on('open', () => conn.close());
+    mine.timer = setTimeout(timeout, 18000);
+    wire(conn);
+  });
   function wire(conn) {
     mine.conn = conn;
-    conn.on('open', () => { if (!host) { $('netNote').textContent = 'Connected. Starting...'; mine.send({ type: 'hello', hero: save.battleHero }); } });
-    conn.on('data', d => { if (net === mine && mine.conn === conn) (host ? fromGuest : fromHost)(d); });
-    conn.on('close', () => {
-      if (net !== mine || mine.conn !== conn) return;
-      if ($('over').hidden) return lost('Your rival left the battle.');
-      mine.gone = true; $('again').textContent = 'Your rival left'; $('again').disabled = true; // let them read the result
+    conn.on('open', () => {
+      if (net !== mine) return;
+      $('netNote').textContent = 'Connected. Starting…';
+      if (!host) mine.send({ type: 'hello', hero: save.battleHero });
     });
+    conn.on('data', d => {
+      if (net !== mine || mine.gone) return;
+      (host ? fromGuest : fromHost)(d);
+    });
+    function onLeave() {
+      if (net !== mine || mine.gone) return;
+      if (!B) return lost('Room full or closed. Ask your friend for a new code.');
+      if ($('over').hidden) return lost('Your rival left the battle.');
+      mine.gone = true;
+      $('again').textContent = 'Your rival left';
+      $('again').disabled = true;
+    }
+    conn.on('close', onLeave);
+    conn.on('error', onLeave);
   }
 }
 function fromGuest(d) { // never trust the other side: only known moves get through
-  if (d?.type === 'hello' && !B) { newMatch(false, 0, [save.battleHero, heroOf(d.hero) ? d.hero : 'mochi']); startRound(); }
+  if (d?.type === 'hello' && !B) { newMatch(0, [save.battleHero, heroOf(d.hero) ? d.hero : 'mochi']); startRound(); }
   if (!B) return;
   if (d?.type === 'dir' && [0, 1, 2, 3].includes(d.dir)) battleSteer(1, d.dir);
   if (d?.type === 'send') battleSend(1);
@@ -199,7 +242,7 @@ function fromGuest(d) { // never trust the other side: only known moves get thro
 }
 function fromHost(d) {
   if (d?.type === 'round' && d.heroes?.length === 2 && d.heroes.every(heroOf)) {
-    if (!B) newMatch(false, 1, d.heroes);
+    if (!B) newMatch(1, d.heroes);
     B.guards = d.guards === 4 ? 4 : 2;
     B.wins = d.wins.map(Number); B.round = d.round - 1; startRound(d.seed);
   }
@@ -208,22 +251,43 @@ function fromHost(d) {
   if (d?.type === 'sent') tellSent(d.i ? 1 : 0);
 }
 
-$('toBattle').onclick = () => { openLobby(); $('local').focus(); };
-$('pick1').onclick = () => { save.battleHero = nextHero(save.battleHero); store(); drawPicks(); };
-$('pick2').onclick = () => { rivalHero = nextHero(rivalHero); drawPicks(); };
-$('local').onclick = () => { hangUp(); newMatch(true, 0, [save.battleHero, rivalHero]); startRound(); };
+$('toBattle').onclick = () => openLobby();
+$('pick1').onclick = () => { save.battleHero = nextHero(save.battleHero); store(); drawPick(); };
 $('hostGame').onclick = () => connect();
-$('join').onsubmit = e => { e.preventDefault(); const code = $('joinCode').value.trim().toUpperCase(); if (code) connect(code); };
-$('copyLink').onclick = async () => {
-  const code = $('code').textContent, text = location.protocol.startsWith('http') ? `${location.href.split('#')[0]}#${code}` : code;
-  try { await navigator.clipboard.writeText(text); $('copyLink').textContent = 'Copied'; } catch { $('copyLink').textContent = 'Could not copy'; }
-  setTimeout(() => $('copyLink').textContent = 'Copy invite', 1500);
+$('cancelRoom').onclick = () => openLobby();
+$('joinCode').oninput = e => {
+  e.target.value = e.target.value.toUpperCase();
+  $('netNote').textContent = '';
 };
-function followInvite() { // opened from an invite link
-  if (!/^#[A-Za-z0-9]{5}$/.test(location.hash) || B) return;
-  const code = location.hash.slice(1).toUpperCase();
-  history.replaceState(null, '', location.pathname + location.search);
-  openLobby(); connect(code);
-}
-addEventListener('hashchange', followInvite);
-followInvite();
+$('joinCode').onpaste = e => {
+  const text = e.clipboardData.getData('text').trim().toUpperCase();
+  if (text.length !== 5) return;
+  e.preventDefault();
+  $('joinCode').value = text;
+  $('netNote').textContent = '';
+};
+$('join').onsubmit = e => {
+  e.preventDefault();
+  const code = $('joinCode').value.trim().toUpperCase();
+  if (code.length !== 5 || [...code].some(c => !ROOM_CHARS.includes(c))) {
+    $('netNote').textContent = 'Enter the 5 characters on your friend’s screen.';
+    return $('joinCode').select();
+  }
+  connect(code);
+};
+$('copyCode').onclick = async () => {
+  const room = net;
+  try {
+    await navigator.clipboard.writeText($('code').textContent);
+    if (net !== room) return;
+    $('copyCode').textContent = 'Copied!';
+    setTimeout(() => { if (net === room) $('copyCode').textContent = 'Copy code'; }, 1600);
+  } catch {
+    if (net !== room) return;
+    const range = document.createRange();
+    range.selectNodeContents($('code'));
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+    $('netNote').textContent = 'Copy the selected code and send it to your friend.';
+  }
+};

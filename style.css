@@ -78,18 +78,19 @@ button:disabled{opacity:.4;cursor:default}
 
 #battle{max-width:480px;gap:12px;text-align:center}
 #battle h2{font-size:32px;line-height:1}
-#picks canvas{width:96px;height:96px}
-#pick1{border-color:#7ad7f0}#pick2{border-color:#ffa45c}
-#invite,#join{display:flex;gap:8px;align-items:center;justify-content:center;width:100%}
-#code{font-size:34px;letter-spacing:6px;color:var(--lamp);user-select:all}
-#join input{font:inherit;font-size:20px;letter-spacing:4px;text-transform:uppercase;text-align:center;flex:1;min-width:0;min-height:48px;color:var(--paper);background:var(--night);border:2px solid var(--line);border-radius:12px}
+#roomActions,#invite{display:grid;width:100%;gap:10px}
+.createRow,#join{display:flex;gap:10px;width:100%}
+#hostGame{flex:1;padding:10px 5px;font-size:19px}
+#roomActions label{display:flex;align-items:center;gap:10px;color:#bbcdeb;font-size:14px;margin-top:11px}
+#roomActions label::before,#roomActions label::after{content:"";flex:1;height:1px;background:#42628e}
+#code{font:800 clamp(36px,10vw,54px)/1.15 monospace;letter-spacing:.12em;color:var(--lamp);user-select:all;-webkit-user-select:all}
+#invite{background:#070f2d;border-radius:16px;padding:18px;justify-items:center;gap:12px}
+#copyCode{min-width:132px;margin-bottom:6px}
+#join input{font:inherit;font-size:20px;letter-spacing:4px;text-transform:uppercase;text-align:center;flex:1;min-width:0;min-height:48px;color:var(--paper);background:var(--night);border:2px solid #587aaf;border-radius:12px}
 #join input::placeholder{letter-spacing:0;text-transform:none;color:var(--dim)}
-#netNote{color:var(--lamp);min-height:1.5em}
-#game.duo{--side:min(96vw,calc((100dvh - 150px)*1.5),1140px)}
-#stage.duo{height:calc(var(--side)/1.5)}
-.duo #skill,.duo #pad{display:none}
-.duo footer{justify-content:center!important}
-@media (pointer:coarse){#local,#localKeys,#pick2{display:none}#picks{grid-template-columns:1fr}}
+#join button{min-width:28%;font-weight:bold}
+#netNote{color:#addfe9;font-size:15px}
+#roomActions:not([hidden]) ~ #netNote{color:var(--lamp)}
 
 #audioControls{display:flex;justify-content:center;gap:6px}
 main>#audioControls{position:absolute;right:18px;top:12px;z-index:3}
@@ -153,7 +154,6 @@ button.quiet{background:transparent;box-shadow:none;color:#bfd0ed}
 .runStats{color:#d4ddff;font-size:15px;text-align:center}
 #read>*+.runStats{border-top:1px solid #445581;padding-top:10px;margin-top:12px}
 :root{--side:min(94vw,calc(100dvh - 177px),760px)}
-#game.duo{--side:min(94vw,calc((100dvh - 177px)*1.5),1140px)}
 @media(pointer:coarse){:root{--side:min(94vw,calc(100dvh - 245px),760px)}}
 @media(max-height:800px){
   #title h1 img{width:min(84vw,48dvh)}
@@ -180,25 +180,25 @@ button.quiet{background:transparent;box-shadow:none;color:#bfd0ed}
 }
 
 @media(max-height:560px) and (orientation:landscape) and (min-width:540px){
-  #game:not(.duo){
+  #game{
     --side:min(55vw,calc(100dvh - 32px));
     display:grid;grid-template-columns:var(--side) minmax(210px, min(38vw,330px));
     justify-content:center;align-content:center;gap:8px 20px;
   }
-  #game:not(.duo) #stage{grid-column:1;grid-row:1/5}
-  #game:not(.duo) header,#game:not(.duo) footer,#game:not(.duo) #say,#game:not(.duo) #pad{width:100%;grid-column:2}
-  #game:not(.duo) header{font-size:14px;text-align:center;align-self:end}
-  #game:not(.duo) #objective{padding:3px 6px}
-  #game:not(.duo) #say{align-self:center;min-height:3em}
-  #game:not(.duo) footer{margin:0;flex-wrap:wrap;justify-content:center;align-self:start}
-  #game:not(.duo) #skill{flex-basis:100%}
-  #game:not(.duo) footer button{padding:4px;min-height:36px}
+  #game #stage{grid-column:1;grid-row:1/5}
+  #game header,#game footer,#game #say,#game #pad{width:100%;grid-column:2}
+  #game header{font-size:14px;text-align:center;align-self:end}
+  #game #objective{padding:3px 6px}
+  #game #say{align-self:center;min-height:3em}
+  #game footer{margin:0;flex-wrap:wrap;justify-content:center;align-self:start}
+  #game #skill{flex-basis:100%}
+  #game footer button{padding:4px;min-height:36px}
   #card{padding:10px;gap:6px}
   #card h2{font-size:28px}
   #card p{font-size:15px;line-height:1.28}
 }
 @media(max-height:560px) and (orientation:landscape) and (min-width:540px) and (pointer:coarse){
-  #game:not(.duo) #pad{display:grid}
+  #game #pad{display:grid}
   #pad button{padding:0;min-height:42px}
 }
 
@@ -230,11 +230,10 @@ button.quiet{background:transparent;box-shadow:none;color:#bfd0ed}
 #game.flags #timer{color:#ffb36b}
 #read i:before{background:var(--team,var(--feed))}
 :root{--side:min(94vw,calc(100dvh - 204px),760px)}
-#game.duo{--side:min(94vw,calc((100dvh - 204px)*1.5),1140px)}
 @media(pointer:coarse){:root{--side:min(94vw,calc(100dvh - 265px),760px)}}
 @media(max-width:480px){#speaker #say{font-size:13px}#speaker{padding:2px 6px;gap:5px}#game{gap:10px}#card{gap:6px;padding:12px}#card p{font-size:15px;line-height:1.27}}
 @media(max-height:560px) and (orientation:landscape) and (min-width:540px){
- #game:not(.duo) #speaker{width:100%;grid-column:2}
+ #game #speaker{width:100%;grid-column:2}
  #speaker #say{font-size:12px}
  #faceArt{width:38px;height:38px}
  #speaker{padding:3px;gap:5px}
@@ -286,11 +285,11 @@ main>#audioControls #back{margin-right:auto}
 #menu h2,.panel h2,#ranks h2{line-height:1.08;font-size:clamp(28px,6vw,36px);letter-spacing:-.7px}
 .eyebrow{color:#79eadd;font-size:13px;font-weight:800;text-transform:uppercase;letter-spacing:1.7px}
 #menu #region{margin-bottom:-8px}
-#runner{display:flex;gap:12px;align-items:center;text-align:left;width:100%;padding:4px 16px 5px 8px;border-radius:17px;background:#11234b;border:1px solid #42628e;box-shadow:none}
+#runner,#pick1{display:flex;gap:12px;align-items:center;text-align:left;width:100%;padding:4px 16px 5px 8px;border-radius:17px;background:#11234b;border:1px solid #42628e;box-shadow:none}
 #runnerArt{width:78px;height:78px}
 #runner b{font-size:21px;display:block}
 #runner small,.change{font-size:14px;color:#b8cbea}
-#runner .change{margin-left:auto;color:#70e8e1;font-weight:bold}
+#runner .change,#pick1 .change{margin-left:auto;color:#70e8e1;font-weight:bold}
 #play{border-radius:17px;font-size:23px;padding:12px;margin-bottom:12px}
 .choices{display:grid;grid-template-columns:1fr 1fr;gap:12px;width:100%}
 .choices button{display:flex;flex-direction:column;align-items:center;gap:7px;font-weight:bold;padding:15px 4px;border:1px solid #426495;border-radius:15px;background:linear-gradient(#243d6b,#182e53)}
@@ -310,13 +309,16 @@ main>#audioControls #back{margin-right:auto}
 #dailyOptions,#dailyStandard{display:grid;width:100%;gap:12px}
 #dailyStandard{padding:16px 0}
 #dailyGoal{font-size:22px}
-#dailyOptions label,.guardPick{display:flex;align-items:center;justify-content:space-between;font-weight:bold;gap:12px;width:100%}
+#dailyOptions label{display:flex;align-items:center;justify-content:space-between;font-weight:bold;gap:12px;width:100%}
 select{font:inherit;color:var(--paper);cursor:pointer;background:#112345;border-radius:10px;border:1px solid #587aaf;padding:8px 10px;min-height:44px;max-width:100%}
-#dailyOptions select,.guardPick select{width:63%}
+#dailyOptions select{width:63%}
 #tracks{width:100%;font-weight:700}
 #battle{gap:10px}
-#picks canvas{width:72px;height:72px}
-#picks button{padding:6px}
+#pick1 canvas{width:58px;height:58px}
+#pick1{margin:4px 0;gap:8px}
+#pick1:disabled{opacity:1}
+#pick1:disabled .change{display:none}
+#battle>.eyebrow{margin-bottom:-5px}
 #netNote:empty{display:none}
 #ranks{gap:12px}
 #alias{width:100%}
@@ -326,7 +328,7 @@ select{font:inherit;color:var(--paper);cursor:pointer;background:#112345;border-
  #battle{gap:9px}
  #runner{gap:7px;padding-right:10px}
  #runnerArt{width:62px;height:62px}
- #runner small,#runner .change{font-size:13px}
+ #runner small,#runner .change,#pick1 .change{font-size:13px}
  .choices{gap:10px}
  .choices button{padding:12px 2px;font-size:15px}
  #play{font-size:20px;padding:9px}

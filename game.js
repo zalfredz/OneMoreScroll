@@ -109,15 +109,14 @@ function start(mode, n, retrySeed, memory) {
 function enterGame() {
   base = null; fx = []; floats = []; held = [];
   $('board').setAttribute('aria-label', B ? 'Capture the nine flags. Your color marks the guard chasing you.' : 'Collect the gold pages and reach bed.');
-  $('stage').className = $('game').className = B?.local ? 'duo' : '';
   show('game');
   $('card').className = '';
   $('game').classList.toggle('flags', !!B);
   say(B ? 'Let’s see who can hold the most flags.' : 'Just one more video before bed?'); hud();
 }
-function steer(dir, who = B?.me) {
+function steer(dir) {
   if (!G || G.over) return;
-  if (B) return battleSteer(who, dir);
+  if (B) return battleSteer(B.me, dir);
   if (!G.ready) {
     if (!exits(G.m, G.me.cell).includes(dir)) {
       $('cardGo').textContent = 'Open paths  ' + exits(G.m, G.me.cell).map(d => '↑→↓←'[d]).join('   ');
@@ -129,8 +128,8 @@ function steer(dir, who = B?.me) {
   if (G.mode === 'trial') G.pendingTurn = dir;
   else press(G, dir);
 }
-function skill(who = B?.me) {
-  if (B) return battleSend(who);
+function skill() {
+  if (B) return battleSend(B.me);
   if (!G?.ready) return;
   if (G.mode === 'trial') { G.pendingSkill = true; return; }
   const events = useSkill(G);
@@ -159,7 +158,7 @@ function react(e, P = G) {
     beep(784,.14); beep(1175,.17,.08);
     say(e.stolen ? `${label(P.id)} stole a flag!` : `${label(P.id)} claimed a flag. Hold it!`);
   }
-  if (e.type === 'lostFlag' && !B.local) say('Your rival stole a flag. Take it back!');
+  if (e.type === 'lostFlag') say('Your rival stole a flag. Take it back!');
   if (e.type === 'down') {
     beep(195,.28,0,'triangle'); say(`Caught ${label(P.id)}. Back to base!`);
   }
@@ -182,7 +181,7 @@ function react(e, P = G) {
     float(e.bonus ? 'Loop broken! +1 skill' : 'Echo sent!', x, y);
     ring(x, y, '#65ffe4', 2.1);
     if (e.bonus) say('You broke the pattern. Your echo took the bait!');
-    else if (!B || !B.local) say(P.echoes === 1 ? 'Your phone is chasing the echo. Slip away!' : any(LINES.dodge));
+    else say(P.echoes === 1 ? 'Your phone is chasing the echo. Slip away!' : any(LINES.dodge));
     [659, 988, 1319].forEach((f, i) => beep(f, .28, i * .065, 'sine', .075));
   }
   if (e.type === 'dodge' && e.rare) {
@@ -203,7 +202,7 @@ function react(e, P = G) {
   if (e.type === 'slipper') { fx.push({ x: e.from[0], y: e.from[1], x0: x, y0: y, slipper: true, t: 0 }); shake(); beep(500, .1, 0, 'square', .06); beep(160, .2, .12, 'square', .08); }
   if (e.type === 'page') { float('Got it!', x, y); ring(x, y, '#ffc857', 2); beep(523, .08); beep(784, .14, .08); if (!B) say(any(LINES.page)); }
   if (e.type === 'open') {
-    float('Bed is ready. RUN!', x, y); say(B?.local ? `${label(P.id)} is heading for bed!` : 'Homework done. Get to bed!');
+    float('Bed is ready. RUN!', x, y); say('Homework done. Get to bed!');
     beep(523, .08); beep(784, .14, .08); beep(1047, .25, .18);
     ring(P.bed % P.m.size, Math.floor(P.bed / P.m.size), '#ffc857', 5);
   }
@@ -623,11 +622,9 @@ function float(text, x, y) { floats.push({ text, x, y: y - floats.length * .7, t
 
 const spot = a => a.shown ?? place(G.m, a); // an online guest glides between the places the host reports
 function drawBoard() {
-  const wide = B?.local ? SPAN * 1.5 : SPAN, c = prepare($('board'), wide, SPAN), scale = $('board').width / wide;
+  const c = prepare($('board'), SPAN, SPAN), scale = $('board').width / SPAN;
   if (base?.scale !== scale) { base = drawMaze(scale); base.scale = scale; }
-  if (!B?.local) return drawView(c, 0, SPAN, G);
-  drawView(c, 0, wide / 2, B.players[0]); drawView(c, wide / 2, wide / 2, B.players[1]);
-  c.fillStyle = '#0e1226'; c.fillRect(wide / 2 - 4, 0, 8, SPAN);
+  drawView(c, 0, SPAN, G);
 }
 function drawView(c, left, width, P) { // what one runner sees; the camera follows them down
   const { m } = G, tile = TILE, [px, py] = spot(P.me), clamp = (v, max) => Math.max(0, Math.min(max, v));
@@ -715,7 +712,6 @@ function drawView(c, left, width, P) { // what one runner sees; the camera follo
   c.globalAlpha = 1;
   c.font = '700 25px "Trebuchet MS",sans-serif'; c.textAlign = 'center'; c.lineWidth = 7; c.strokeStyle = '#0e1226'; c.lineJoin = 'round'; c.fillStyle = '#fff3e0';
   for (const f of floats) {
-    if (B?.local && Math.hypot(f.x - px, f.y - py) > 8) continue; // that one belongs to the other half
     const half = c.measureText(f.text).width / 2 + 8, x = Math.min(ox + width - half, Math.max(ox + half, (f.x + .5) * tile)), y = Math.max(oy + 28, f.y * tile - 14 - (1.3 - f.t) * 26);
     c.globalAlpha = Math.min(1, f.t * 2); c.strokeText(f.text, x, y); c.fillText(f.text, x, y);
   }
@@ -738,16 +734,6 @@ function drawView(c, left, width, P) { // what one runner sees; the camera follo
   // Keep overlays out of the runner's way at the top corners.
   const sx = (px + .5) * tile - ox, sy = (py + .5) * tile - oy;
   drawMap(c, width, P, at, sx > width - m.size * 5 - 60 && sy < m.deep * 5 + 60);
-  if (B?.local) {
-    c.save();
-    if (sx < 235 && sy < 120) c.translate(0, SPAN - 84);
-    c.textAlign = 'left'; c.font = '700 21px "Trebuchet MS",sans-serif';
-    const n = Math.floor(P.charges);
-    box(c, '#0e1226cc', 10, 10, 190, 64, 10); box(c, TEAM[P.id], 10, 10, 6, 64, 3);
-    c.fillStyle = '#fff3e0'; c.fillText(`P${P.id+1} · ${P.caps} captures`, 26, 36);
-    c.fillStyle = n ? '#ffc857' : '#a9b1d6'; c.fillText(n ? `${P.id ? 'Enter' : 'Space'}: Send x${n}` : `Send: ${P.charges * 2}/2 rare`, 26, 63);
-    c.restore();
-  }
   if (B && (P.respawn || B.done)) {
     box(c, '#0e1226cc', width / 2 - 130, SPAN / 2 - 34, 260, 68, 14); c.textAlign = 'center'; c.font = '700 34px "Trebuchet MS",sans-serif';
     c.fillStyle = TEAM[P.id]; c.fillText(B.done ? 'Time!' : `Respawn · ${Math.ceil(P.respawn)}s`, width / 2, SPAN / 2 + 12);
@@ -841,7 +827,7 @@ function frame(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now; time += dt; requestAnimationFrame(frame); // rAF stops in hidden tabs, so the game pauses too
   ocean.render(time);
   if (!$('title').hidden) drawStrip();
-  if (!$('battle').hidden) { portrait($('pick1').firstElementChild, save.battleHero, false); portrait($('pick2').firstElementChild, rivalHero, false); }
+  if (!$('battle').hidden) portrait($('pick1').firstElementChild, save.battleHero, false);
   if (!$('menu').hidden) portrait($('runnerArt'),save.hero,false);
   if (!$('runners').hidden) HEROES.forEach((h, i) => portrait($('heroes').children[i].firstChild, h.id, i > 0 && !save.stars[i - 1]));
   if (G?.joined && !$('over').hidden) portrait($('unlockArt'), G.joined.id, false);
@@ -979,8 +965,6 @@ $('share').onclick = async () => {
   setTimeout(() => $('share').textContent = 'Copy result', 1500);
 };
 const KEYS = { arrowup: 0, w: 0, arrowright: 1, d: 1, arrowdown: 2, s: 2, arrowleft: 3, a: 3 };
-// On one keyboard, W A S D and Space are player one; arrows and Enter are player two.
-const hand = e => e.key.startsWith('Arrow') || e.key === 'Enter' ? 1 : 0;
 addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
   if (e.key === 'Escape' && !$('back').hidden) {
@@ -989,15 +973,14 @@ addEventListener('keydown', e => {
     return;
   }
   if ($('game').hidden) return;
-  const dir = KEYS[e.key.toLowerCase()], who = B?.local ? hand(e) : B?.me;
+  const dir = KEYS[e.key.toLowerCase()];
   if (dir !== undefined) {
     e.preventDefault();
     if (e.repeat) return;
-    const key = B?.local ? [who, dir] : dir;
-    held = [...held.filter(h => String(h) !== String(key)), key]; steer(dir, who);
-  } else if ((e.key === ' ' || (B?.local && e.key === 'Enter')) && document.activeElement.tagName !== 'BUTTON') { e.preventDefault(); if (!e.repeat) skill(who); }
+    held = [...held.filter(h => h !== dir), dir]; steer(dir);
+  } else if (e.key === ' ' && document.activeElement.tagName !== 'BUTTON') { e.preventDefault(); if (!e.repeat) skill(); }
 });
-addEventListener('keyup', e => { const dir = KEYS[e.key.toLowerCase()], key = String(B?.local ? [hand(e), dir] : dir); held = held.filter(h => String(h) !== key); });
+addEventListener('keyup', e => { const dir = KEYS[e.key.toLowerCase()]; held = held.filter(h => h !== dir); });
 addEventListener('blur', () => held = []);
 document.querySelectorAll('[data-dir]').forEach(b => b.onpointerdown = () => steer(+b.dataset.dir));
 let touch = null;

@@ -101,7 +101,7 @@ const score = (() => {
     if (ctx.state !== 'running' || document.hidden || save.muted || save.noMusic) return;
     if (next < ctx.currentTime) next = ctx.currentTime + .018;
     const run = G && !$('game').hidden && (B ? started() && !B.done : G.ready && !G.over);
-    const danger = run && (B?.local ? B.players.some(p => p.danger > .23) : G.danger > .23);
+    const danger = run && G.danger > .23;
     const final = run && !G.pages.size;
     const unit = 15 / (run ? final ? 146 : danger ? 138 : 124 : 96);
     while (next < ctx.currentTime + .13) {
