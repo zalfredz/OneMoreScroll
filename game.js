@@ -41,6 +41,28 @@ if (!save?.brain?.weight) save = { brain: newBrain(), stars: [], overtime: 0, da
 if (!heroOf(save.hero)) save.hero = 'kiko';
 const store = () => { try { localStorage.oms2 = JSON.stringify(save); } catch {} };
 const today = () => new Date().toLocaleDateString('sv'); // YYYY-MM-DD, local
+save.calendar ??= {};
+if (save.daily?.day && save.daily.best != null) {
+  save.calendar[save.daily.day] ??= { best: save.daily.best, attempts: 1 };
+  delete save.daily;
+}
+function dailyPreview() {
+  const day = today(), entry = save.calendar[day];
+  const text = entry?.gold ? `★ Gold · ${entry.best.toFixed(1)}s`
+    : entry?.best != null ? `✓ ${entry.best.toFixed(1)}s · Try for gold` : '★ ' + Daily.target(day).label;
+  $('dailyPreview').textContent = text;
+  $('dailyInfo').textContent = text;
+}
+function dailyReport() {
+  const days = Daily.week(save.calendar, G.day), entry = save.calendar[G.day];
+  const won = G.over === 'bed', goal = Daily.target(G.day, G);
+  const summary = won && goal.met(G) ? '★ Gold earned' : '★ ' + goal.label;
+  const marks = days.map(d => {
+    const result = { '★':'gold', '✓':'cleared', '·':'attempted', '–':'unplayed' }[d.mark];
+    return `<span class="${result}" aria-label="${d.day} ${result}">${d.label}<b>${d.mark}</b></span>`;
+  }).join('');
+  return `<div class="week"><strong>${summary}</strong><span>Run ${entry.attempts}</span><div>${marks}</div></div>`;
+}
 const nightTitle = () => B ? `Round ${B.round}` : G.mode === 'daily' ? 'Daily maze' : G.n < 5 ? NIGHTS[G.n].name : `Overtime ${G.n - 4}`;
 
 let G = null, B = null, net = null, time = 0, fx = [], floats = [], base = null, held = [];
@@ -48,14 +70,18 @@ let G = null, B = null, net = null, time = 0, fx = [], floats = [], base = null,
 /* ---------- flow ---------- */
 function start(mode, n, retrySeed, memory) {
   B = null;
-  const seed = mode === 'daily' ? +today().replaceAll('-', '') : retrySeed ?? Math.floor(Math.random() * 2 ** 31);
+  const day = today();
+  const seed = mode === 'daily' ? +day.replaceAll('-', '') : retrySeed ?? Math.floor(Math.random() * 2 ** 31);
   G = newNight(n, seed, mode === 'daily' ? newBrain() : save.brain, mode === 'daily' ? 'kiko' : save.hero); // daily: same runner and a Feed with no memory, fair for everyone
-  Object.assign(G, { mode, seed, ready: false, zone: 0, beat: 0, danger: 0, ending: 0, closeCall: false });
+  Object.assign(G, { mode, seed, day, ready: false, zone: 0, beat: 0, danger: 0, ending: 0, closeCall: false });
   if (seed === retrySeed && memory) G.memory = memory;
   enterGame();
   $('timer').textContent = '0s';
   $('cardTitle').textContent = nightTitle();
-  $('cardText').textContent = mode === 'daily' ? 'Grab three pages and get to bed. Dodge red alerts to send your echo.' : n < 5 ? NIGHTS[n].text : 'You should be asleep. It gets faster every night.';
+  $('cardText').textContent = n < 5 ? NIGHTS[n].text : 'You should be asleep. It gets faster every night.';
+  if (mode === 'daily') {
+    $('cardText').textContent = `Grab 3 pages and reach bed. Dodge red alerts to send echoes. ★ Bonus: ${Daily.target(day, G).label}.`;
+  }
   if (G.memory) {
     $('cardTitle').textContent = 'Rematch';
     $('cardText').textContent = `I remember you went ${NAMES[G.memory.dir]}. Take another exit at the pink ring for an echo and +1 skill.`;
@@ -154,8 +180,8 @@ function finish() {
   const firstClear = !save.stars[n];
   if (won && G.mode === 'week') save.stars[n] = Math.max(save.stars[n] || 0, got);
   if (won && G.mode === 'overtime') save.overtime = Math.max(save.overtime, n - 4);
-  const old = save.daily?.day === today() ? save.daily.best : null;
-  if (won && G.mode === 'daily' && (old === null || G.time < old)) save.daily = { day: today(), best: G.time };
+  const old = save.calendar[G.day]?.best ?? null;
+  if (G.mode === 'daily') Daily.record(save.calendar, G);
   store(); show('over');
   const joined = won && G.mode === 'week' && firstClear ? HEROES[n + 1] : null;
   $('unlock').hidden = !joined;
@@ -169,19 +195,19 @@ function finish() {
   const next = won && G.mode !== 'daily';
   const fork = won ? null : rematchFork(G);
   G.next = [next && n >= 4 ? 'overtime' : G.mode, next ? n + 1 : n, won ? undefined : G.seed, fork];
-  $('overNight').textContent = nightTitle();
+  $('overNight').textContent = G.mode === 'daily' ? `Daily maze · ${G.day}` : nightTitle();
   $('overTitle').textContent = won ? any(LINES.bed) : 'Caught!';
   $('overStars').textContent = '★'.repeat(got) + '☆'.repeat(3 - got);
-  $('overStars').hidden = !won;
+  $('overStars').hidden = !won || G.mode === 'daily';
   const pages = G.pages.size;
   $('overWhy').textContent = !won
     ? `The ${G.by} caught you ${pages ? `with ${pages} page${pages > 1 ? 's' : ''} left` : `${G.left} step${G.left === 1 ? '' : 's'} from bed`}.`
     : G.mode === 'daily' ? `${t} seconds. ${old === null ? 'First time today.' : G.time < old ? 'New best today!' : `${(G.time - old).toFixed(1)}s off your best.`}`
     : got === 3 ? `Perfect night in ${t} seconds.`
     : [G.hits ? 'Step in no traps for a star.' : '', G.time > G.par ? `Finish in ${G.par}s for a star. You took ${t}s.` : ''].filter(Boolean).join(' ');
-  $('read').innerHTML = runReport(fork);
+  $('read').innerHTML = runReport(fork) + (G.mode === 'daily' ? dailyReport() : '');
   $('home').textContent = 'All nights'; $('again').disabled = false;
-  $('again').textContent = !won ? (fork ? 'Rematch' : 'Try again') : G.mode === 'daily' ? 'Beat that time' : n === 4 ? 'You beat the week. Overtime?' : n > 4 ? 'One more night' : `On to ${NIGHTS[n + 1].name}`;
+  $('again').textContent = !won ? (fork ? 'Rematch' : 'Try again') : G.mode === 'daily' ? (save.calendar[G.day].gold ? 'Beat that time' : 'Go for gold') : n === 4 ? 'You beat the week. Overtime?' : n > 4 ? 'One more night' : `On to ${NIGHTS[n + 1].name}`;
   $('again').focus();
 }
 // Draw the actual exits at the remembered junction, with the old move in pink.
@@ -217,6 +243,7 @@ function runReport(fork) {
 function show(id) {
   for (const s of ['title', 'menu', 'battle', 'game', 'over']) $(s).hidden = s !== id;
   document.body.dataset.screen = id;
+  if (id === 'title' || id === 'menu') dailyPreview();
   const controls = $('audioControls');
   if (id === 'game') $('quit').before(controls);
   else if (controls.parentElement !== document.querySelector('main')) document.querySelector('main').prepend(controls);
@@ -252,15 +279,19 @@ function menu() {
   });
   $('overtime').disabled = open < 5;
   $('overtimeInfo').textContent = open < 5 ? 'Beat Friday first' : `Best: night ${save.overtime}`;
-  $('dailyInfo').textContent = save.daily?.day === today() ? `Best: ${save.daily.best.toFixed(1)}s` : 'New every day';
 }
 function describe() { const h = heroOf(save.hero); $('heroText').innerHTML = `<b>${h.skill}.</b> ${h.text}`; }
 function say(text) { if ($('say').textContent !== text) $('say').textContent = text; }
 function hud() {
   if (B) return battleHud();
   const total = G.rules.pages;
-  $('nightName').textContent = nightTitle();
+  $('nightName').textContent = G.mode === 'daily' ? 'Daily' : nightTitle();
   $('objective').textContent = G.pages.size ? `Pages ${total - G.pages.size}/${total} · ${metres(place(G.m, G.me)[1])}m` : 'Get to bed!';
+  if (G.mode === 'daily') {
+    const goal = Daily.target(G.day, G);
+    const bonus = goal.progress(G);
+    $('objective').textContent = `${G.pages.size ? (total - G.pages.size) + '/' + total + ' pages' : 'Bed!'} · ${goal.met(G) ? '★' : '☆'} ${bonus}`;
+  }
   $('objective').className = G.pages.size ? '' : 'go';
   const { skill } = heroOf(G.hero);
   $('skill').disabled = !G.charges;
@@ -716,9 +747,10 @@ $('music').onclick = () => {
   score.wake(); store(); muteText(); $('music').blur();
 };
 $('share').onclick = async () => {
-  const link = location.protocol.startsWith('http') ? `\n${location.href}` : '';
+  const link = location.protocol.startsWith('http') && !['localhost','127.0.0.1','[::1]'].includes(location.hostname) ? `\n${location.href.split('#')[0]}` : '';
   const result = G.over === 'bed' ? `in bed after ${G.time.toFixed(1)}s ${'⭐'.repeat(stars(G))}` : `my ${G.by} caught me`;
   const text = B ? `One More Scroll battle: ${label(0)} ${B.wins[0]}, ${label(1)} ${B.wins[1]}.${link}`
+    : G.mode === 'daily' ? `One More Scroll · Daily ${G.day}\n${G.over === 'bed' ? G.time.toFixed(1) + 's' : 'Caught'} · ${G.echoes} echoes · Run ${save.calendar[G.day].attempts}\n${G.over === 'bed' && Daily.target(G.day).met(G) ? '⭐ Gold' : '🎯'} · ${Daily.target(G.day,G).label}\n${Daily.week(save.calendar, G.day).map(d => ({'★':'🟨','✓':'🟩','·':'🟦','–':'⬜'})[d.mark]).join('')}\nCan you beat my run?${link}`
     : `One More Scroll, ${nightTitle()}: ${result}\nThe Feed guessed ${G.called} of my ${G.turns} turns. Blue is where I surprised it.\n${G.trail.map(hit => hit ? '🟥' : '🟦').join('')}${link}`;
   try { await navigator.clipboard.writeText(text); $('share').textContent = 'Copied'; }
   catch { $('share').textContent = 'Could not copy'; }
@@ -749,6 +781,8 @@ $('stage').onpointermove = e => { // turn as soon as the finger has moved far en
   steer(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : (dy > 0 ? 2 : 0)); touch = [e.clientX, e.clientY];
 };
 $('stage').onpointerup = $('stage').onpointercancel = () => touch = null;
+addEventListener('focus', dailyPreview);
+setInterval(dailyPreview, 60000);
 muteText();
 show('title');
 $('start').focus();

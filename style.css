@@ -201,3 +201,22 @@ button.quiet{background:transparent;box-shadow:none;color:#bfd0ed}
   #game:not(.duo) #pad{display:grid}
   #pad button{padding:0;min-height:42px}
 }
+
+#dailyPreview{display:block;font-size:14px;font-weight:400;color:#ffe494}
+#dailyInfo{font-size:13px;color:#ffe494}
+.week{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;margin-top:12px;padding-top:10px;border-top:1px solid #445581;font-size:14px}
+.week strong{color:#ffe08b}
+.week>span{color:#bfcef7}
+.week>div{flex-basis:100%;display:grid;grid-template-columns:repeat(7,1fr);gap:5px;text-align:center;color:#abbadd;font-size:12px;margin-top:6px}
+.week b{display:block;border-radius:8px;background:#101738;font-size:18px;line-height:1.55}
+.week .cleared b{background:#115052;color:#80ffda}
+.week .gold b{color:var(--lamp);background:#573d23}
+.week .attempted b{background:#284778;color:#b1e7ff}
+.week>div span:last-child b{outline:1px solid #a1eaff}
+@media(max-width:400px){
+  .fork{font-size:14px;gap:12px}
+  .fork strong{font-size:17px}
+  #read{padding:12px}
+  .runStats{font-size:13px}
+  .week>div{gap:3px}
+}
