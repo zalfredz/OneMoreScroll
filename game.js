@@ -957,9 +957,9 @@ $('music').onclick = () => {
 $('share').onclick = async () => {
   const link = location.protocol.startsWith('http') && !['localhost','127.0.0.1','[::1]'].includes(location.hostname) ? `\n${location.href.split('#')[0]}` : '';
   const result = G.mode === 'trial' ? (G.over === 'bed' ? `time trial ${raceTime(G.replay.length)}` : 'time trial unfinished') : G.over === 'bed' ? `in bed after ${G.time.toFixed(1)}s ${'⭐'.repeat(stars(G))}` : `my ${G.by} caught me`;
-  const text = B ? `One More Scroll · Flag Control · ${label(0)} ${B.points[0]} – ${B.points[1]} ${label(1)} · Match ${B.wins.join('–')}.${link}`
-    : G.mode === 'daily' ? `One More Scroll · Daily ${G.day}\n${G.over === 'bed' ? G.time.toFixed(1) + 's' : 'Caught'} · ${G.echoes} echoes · Run ${save.calendar[G.day].attempts}\n${G.over === 'bed' && Daily.target(G.day).met(G) ? '⭐ Gold' : '🎯'} · ${Daily.target(G.day,G).label}\n${Daily.week(save.calendar, G.day).map(d => ({'★':'🟨','✓':'🟩','·':'🟦','–':'⬜'})[d.mark]).join('')}\nCan you beat my run?${link}`
-    : `One More Scroll, ${nightTitle()}: ${result}\nThe Feed guessed ${G.called} of my ${G.turns} turns. Blue is where I surprised it.\n${G.trail.map(hit => hit ? '🟥' : '🟦').join('')}${link}`;
+  const text = B ? `OneMore · Flag Control · ${label(0)} ${B.points[0]} – ${B.points[1]} ${label(1)} · Match ${B.wins.join('–')}.${link}`
+    : G.mode === 'daily' ? `OneMore · Daily ${G.day}\n${G.over === 'bed' ? G.time.toFixed(1) + 's' : 'Caught'} · ${G.echoes} echoes · Run ${save.calendar[G.day].attempts}\n${G.over === 'bed' && Daily.target(G.day).met(G) ? '⭐ Gold' : '🎯'} · ${Daily.target(G.day,G).label}\n${Daily.week(save.calendar, G.day).map(d => ({'★':'🟨','✓':'🟩','·':'🟦','–':'⬜'})[d.mark]).join('')}\nCan you beat my run?${link}`
+    : `OneMore, ${nightTitle()}: ${result}\nThe Feed guessed ${G.called} of my ${G.turns} turns. Blue is where I surprised it.\n${G.trail.map(hit => hit ? '🟥' : '🟦').join('')}${link}`;
   try { await navigator.clipboard.writeText(text); $('share').textContent = 'Copied'; }
   catch { $('share').textContent = 'Could not copy'; }
   setTimeout(() => $('share').textContent = 'Copy result', 1500);
