@@ -1,6 +1,6 @@
-// Battle: two runners race through the same maze and send their phones after each other.
+// Flag Control. The host decides captures, guard contacts, respawns and points.
 // Local: split screen, one keyboard. Online: the host's browser runs the round and streams it to the guest.
-const TEAM = ['#7ad7f0', '#ffa45c'], WINS = 2, PREFIX = 'one-more-scroll-';
+const TEAM = ['#7ad7f0', '#ffa45c'], WINS = 2, PREFIX = 'oms-flags-1-';
 let rivalHero = 'mochi', sinceFrame = 0, pending = [[], []];
 const label = i => B.local ? `${heroOf(B.heroes[i]).name} (P${i + 1})` : i === B.me ? 'You' : heroOf(B.heroes[i]).name;
 const started = () => B.ready[0] && B.ready[1];
@@ -29,8 +29,8 @@ function startRound(seed = Math.floor(Math.random() * 2 ** 31)) {
   G = B.players[B.me];
   sinceFrame = 0; pending = [[], []];
   enterGame();
-  $('cardTitle').textContent = `Round ${B.round}`;
-  $('cardText').textContent = 'Grab all your homework, then be first to bed. Surprise the Feed to fill your Send, and your phone hunts your rival instead.';
+  $('cardTitle').textContent = `Flag Control · ${B.round}`;
+  $('cardText').textContent = 'Run over flags to steal them. Each one scores every second. Guards send you back to base. Most points in 60s wins.';
   waiting();
   if (net?.host) net.send({ type: 'round', seed, heroes: B.heroes, wins: B.wins, round: B.round });
 }
@@ -49,7 +49,7 @@ function battleSteer(i, dir) {
   if (!guest) press(B.players[i], dir);
 }
 function battleSend(i) {
-  if (!started()) return;
+  if (!started() || B.done) return;
   if (net && !net.host) return net.send({ type: 'send' });
   if (send(B, i)) tellSent(i);
 }
@@ -61,10 +61,10 @@ function tellSent(i) {
 }
 
 // What the guest needs to draw a frame. Everything else stays with the host.
-const PLAYER = ['echo', 'echoes', 'facing', 'slow', 'fast', 'boost', 'stun', 'charges', 'over', 'by', 'time', 'turns', 'called', 'rarest'], SPOT = ['cell', 'dir', 't'], FOE = [...SPOT, 'sent', 'nap', 'gap'];
+const PLAYER = ['respawn', 'caps', 'deaths', 'echo', 'echoes', 'facing', 'slow', 'fast', 'boost', 'stun', 'charges', 'over', 'by', 'time', 'turns', 'called', 'rarest'], SPOT = ['cell', 'dir', 't'], FOE = [...SPOT, 'sent', 'nap', 'gap'];
 function sendFrame() {
   net.send({
-    type: 'frame', ready: B.ready, events: pending[1],
+    type: 'frame', elapsed: B.elapsed, points: B.points, owners: B.flags.map(f => f.owner), ready: B.ready, events: pending[1],
     players: B.players.map(p => ({ ...Object.fromEntries(PLAYER.map(k => [k, p[k]])), me: p.me, pages: [...p.pages], traps: p.traps.map(t => ({ cell: t.cell, left: t.left, junction: t.junction })) })),
     foes: B.foes.map(f => Object.fromEntries(FOE.map(k => [k, f[k]]))),
   });
@@ -78,6 +78,8 @@ function applyFrame(f) {
   });
   B.foes.forEach((foe, i) => copy(foe, f.foes[i], FOE));
   B.ready = f.ready;
+  B.elapsed = f.elapsed; B.points = f.points;
+  B.flags.forEach((flag, i) => flag.owner = f.owners[i]);
   if (started()) $('card').className = 'gone'; else waiting();
   f.events.forEach(e => react(e, G));
 }
@@ -93,12 +95,12 @@ function updateBattle(dt) {
   sinceFrame += dt;
   if (net && !net.host) {
     glide(dt);
-    if (held.length && !G.over && sinceFrame > .2) { sinceFrame = 0; battleSteer(B.me, held.at(-1)); }
+    if (held.length && !B.done && sinceFrame > .2) { sinceFrame = 0; battleSteer(B.me, held.at(-1)); }
   } else if (!B.done) {
     if (B.local) held.forEach(([i, dir]) => press(B.players[i], dir));
     else if (held.length) press(G, held.at(-1));
     if (started()) tickBattle(B, dt).forEach((list, i) => {
-      pending[i].push(...list);
+      if (net && i === 1) pending[i].push(...list);
       if (B.local || i === B.me) list.forEach(e => react(e, B.players[i]));
     });
     if (net && (sinceFrame > 1 / 30 || winner(B) !== undefined)) sendFrame();
@@ -110,28 +112,27 @@ function updateBattle(dt) {
   else if ((B.ending -= dt) <= 0) finishBattle();
 }
 function battleHud() {
-  $('nightName').textContent = `${label(0)} ${B.wins[0]}`;
-  $('timer').textContent = `${B.wins[1]} ${label(1)}`;
-  const total = G.rules.pages;
-  $('objective').textContent = B.local ? `Round ${B.round}` : G.pages.size ? `Homework ${total - G.pages.size}/${total}` : 'Get to bed!';
-  $('objective').className = B.local || G.pages.size ? '' : 'go';
+  const teamName = i => B.local ? 'P' + (i+1) : B.me === i ? 'You' : 'Rival';
+  const heldBy = i => B.flags.filter(f => f.owner === i).length;
+  $('nightName').textContent = `${teamName(0)}  ${B.points[0]} · ⚑${heldBy(0)}`;
+  $('timer').textContent = `⚑${heldBy(1)} · ${B.points[1]}  ${teamName(1)}`;
+  $('objective').textContent = Math.ceil(ROUND_SECONDS - B.elapsed) + 's';
+  $('objective').className = B.elapsed > 50 ? 'go' : '';
   const n = Math.floor(G.charges);
-  $('skill').disabled = !n;
+  $('skill').disabled = !n || G.respawn > 0;
   $('skill').textContent = n ? `Send your phone x${n}` : `Send: ${G.charges ? 'one more rare turn' : 'make 2 rare turns'}`;
 }
 function finishBattle() {
   const w = winner(B), over = w !== null && B.wins[w] >= WINS, names = [label(0), label(1)], you = i => names[i] === 'You';
   show('over');
-  $('overNight').textContent = `Battle, round ${B.round}`;
+  $('overNight').textContent = `Flag Control · Round ${B.round} · Match ${B.wins.join(' – ')}`;
   $('overTitle').textContent = w === null ? 'Draw!' : `${names[w]} ${you(w) ? 'win' : 'wins'} ${over ? 'the match!' : 'the round'}`;
-  $('overStars').hidden = false; $('overStars').textContent = `${B.wins[0]} : ${B.wins[1]}`;
-  $('overWhy').textContent = w === null ? 'A photo finish. Nobody scores.'
-    : B.players[1 - w].over === 'caught' ? `A phone caught ${you(1 - w) ? 'you' : names[1 - w]}.` : 'First to bed.';
+  $('overStars').hidden = false; $('overStars').textContent = B.points.join(' : ');
+  $('overWhy').textContent = w === null ? 'Equal points. Play another round.' : `${names[w]} held flags for ${B.points[w]} points.`;
   $('unlock').hidden = true;
-  $('read').innerHTML = B.players.map((p, i) => {
-    const k = p.turns ? Math.round(p.called / p.turns * 100) : 0;
-    return `${names[i]} · ${p.echoes} echoes · ${k}% predicted<i style="--p:${k}%"></i>`;
-  }).join('');
+  $('read').innerHTML = B.players.map((p, i) =>
+    `${names[i]} · ${p.caps} captures · ${p.deaths} deaths<i style="--p:${B.points[i]*100/Math.max(1,...B.points)}%;--team:${TEAM[i]}"></i>`
+  ).join('');
   $('again').textContent = over ? 'Rematch' : 'Next round'; $('again').disabled = true;
   $('home').textContent = 'Leave battle';
   // Enter is also player two's Send: wait a moment so a late press does not skip the result.

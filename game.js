@@ -3,11 +3,11 @@ const SPAN = 720, TILE = 56; // logical height of the board, and of one square
 const any = list => list[Math.floor(Math.random() * list.length)];
 
 const NIGHTS = [
-  { name: 'Monday', text: 'Grab both pages. Get to bed. Dodge red alerts so your phone chases your echo.' },
-  { name: 'Tuesday', text: 'Deeper tonight. It remembers how you ran on Monday.' },
-  { name: 'Wednesday', text: 'The tablet does not follow you. It goes where you will be.' },
-  { name: 'Thursday', text: 'Power cut. Watch for the glow.' },
-  { name: 'Friday', text: 'All the way down to the Deep. The whole Feed is awake.' },
+  { name: 'Monday', text: 'One video before bed. Now my room is underwater and my phone is alive. Two pages, then bed. Dodge red alerts to send an echo.', end: 'I put my phone face down. It buzzed through the pillow.' },
+  { name: 'Tuesday', text: 'I muted my phone. The class chat found me anyway. Get three pages to bed before the amber alerts turn red.', end: 'I left the group chat. A bigger screen lit up across the room.' },
+  { name: 'Wednesday', text: 'My tablet synced with my phone. Now it cuts me off. Take the long way around to collect three pages and get to bed.', end: 'I pulled both plugs. For a second the room went quiet.' },
+  { name: 'Thursday', text: 'Lights out. The screens still glow. Follow the gold glints to three pages, then find my bed in the dark.', end: 'One notification left. “Your weekly recap is ready.”' },
+  { name: 'Friday', text: 'The Feed saved every turn this week. Tonight I’m leaving both screens outside. Get three pages home through the last wave.', end: 'The phone stayed in the hall. I slept through the night.' },
 ];
 // Falling asleep is a dive. Every ten rows the water, and the hour, changes.
 const ZONES = [
@@ -90,10 +90,12 @@ function start(mode, n, retrySeed, memory) {
 }
 function enterGame() {
   base = null; fx = []; floats = []; held = [];
+  $('board').setAttribute('aria-label', B ? 'Capture the nine flags. Your color marks the guard chasing you.' : 'Collect the gold pages and reach bed.');
   $('stage').className = $('game').className = B?.local ? 'duo' : '';
   show('game');
   $('card').className = '';
-  say(''); hud();
+  $('game').classList.toggle('flags', !!B);
+  say(B ? 'Let’s see who can hold the most flags.' : 'Just one more video before bed?'); hud();
 }
 function steer(dir, who = B?.me) {
   if (!G || G.over) return;
@@ -130,6 +132,21 @@ const TELL = {
 };
 function react(e, P = G) {
   const [x, y] = spot(P.me);
+  if (e.type === 'capture') {
+    const [a,b] = [e.cell % P.m.size, Math.floor(e.cell / P.m.size)];
+    ring(a,b,TEAM[P.id],1.7); float(e.stolen ? 'Stolen!' : 'Claimed!', a,b);
+    beep(784,.14); beep(1175,.17,.08);
+    say(e.stolen ? `${label(P.id)} stole a flag!` : `${label(P.id)} claimed a flag. Hold it!`);
+  }
+  if (e.type === 'lostFlag' && !B.local) say('Your rival stole a flag. Take it back!');
+  if (e.type === 'down') {
+    beep(195,.28,0,'triangle'); say(`Caught ${label(P.id)}. Back to base!`);
+  }
+  if (e.type === 'respawn') { ring(x,y,TEAM[P.id],2); beep(660,.17); say(`${label(P.id)} is back. Guards asleep for 2.5s.`); }
+  if (e.type === 'wave') {
+    say(`I dropped ${e.count} alerts ahead. Watch them turn red!`);
+    beep(466,.15); beep(349,.21,.12);
+  }
   if (e.type === 'trap' && !B && G.n === 0 && !G.sawFork) {
     G.sawFork = true;
     G.focus = 1.15;
@@ -158,7 +175,8 @@ function react(e, P = G) {
     }
   }
   if (e.type === 'caughtTurn') {
-    if (!B) say(G.brain.turns < 4 || !e.trap.guess.why ? `It guessed you would go ${NAMES[e.trap.guess.dir]}.` : TELL[e.trap.guess.why](e.trap.guess.dir, e.trap.s));
+    if (e.trap.group) say('One group chat and you stopped running.');
+    else if (!B) say(G.brain.turns < 4 || !e.trap.guess.why ? `It guessed you would go ${NAMES[e.trap.guess.dir]}.` : TELL[e.trap.guess.why](e.trap.guess.dir, e.trap.s));
     float('Stuck scrolling!', x, y); shake(); beep(220, .25, 0, 'sawtooth', .1); navigator.vibrate?.(120);
   }
   if (e.type === 'slipper') { fx.push({ x: e.from[0], y: e.from[1], x0: x, y0: y, slipper: true, t: 0 }); shake(); beep(500, .1, 0, 'square', .06); beep(160, .2, .12, 'square', .08); }
@@ -196,7 +214,7 @@ function finish() {
   const fork = won ? null : rematchFork(G);
   G.next = [next && n >= 4 ? 'overtime' : G.mode, next ? n + 1 : n, won ? undefined : G.seed, fork];
   $('overNight').textContent = G.mode === 'daily' ? `Daily maze · ${G.day}` : nightTitle();
-  $('overTitle').textContent = won ? any(LINES.bed) : 'Caught!';
+  $('overTitle').textContent = won ? G.mode === 'week' ? `${NIGHTS[n].name} clear!` : any(LINES.bed) : 'Caught!';
   $('overStars').textContent = '★'.repeat(got) + '☆'.repeat(3 - got);
   $('overStars').hidden = !won || G.mode === 'daily';
   const pages = G.pages.size;
@@ -205,6 +223,7 @@ function finish() {
     : G.mode === 'daily' ? `${t} seconds. ${old === null ? 'First time today.' : G.time < old ? 'New best today!' : `${(G.time - old).toFixed(1)}s off your best.`}`
     : got === 3 ? `Perfect night in ${t} seconds.`
     : [G.hits ? 'Step in no traps for a star.' : '', G.time > G.par ? `Finish in ${G.par}s for a star. You took ${t}s.` : ''].filter(Boolean).join(' ');
+  if (won && G.mode === 'week') $('overWhy').textContent = NIGHTS[n].end + ' ' + $('overWhy').textContent;
   $('read').innerHTML = runReport(fork) + (G.mode === 'daily' ? dailyReport() : '');
   $('home').textContent = 'All nights'; $('again').disabled = false;
   $('again').textContent = !won ? (fork ? 'Rematch' : 'Try again') : G.mode === 'daily' ? (save.calendar[G.day].gold ? 'Beat that time' : 'Go for gold') : n === 4 ? 'You beat the week. Overtime?' : n > 4 ? 'One more night' : `On to ${NIGHTS[n + 1].name}`;
@@ -281,7 +300,35 @@ function menu() {
   $('overtimeInfo').textContent = open < 5 ? 'Beat Friday first' : `Best: night ${save.overtime}`;
 }
 function describe() { const h = heroOf(save.hero); $('heroText').innerHTML = `<b>${h.skill}.</b> ${h.text}`; }
-function say(text) { if ($('say').textContent !== text) $('say').textContent = text; }
+let spokeAt = 0, lastTaunt = -1;
+function say(text) {
+  if ($('say').textContent === text) return;
+  $('say').textContent = text;
+  spokeAt = time;
+}
+const TAUNTS = [
+  'One video. I promise it’s short.', 'You take the shortcut. I’ll meet you there.',
+  'Still awake? Good.', 'I saved this next one just for you.',
+  'Try a different turn. I dare you.', 'Just checking the time? Sure.'
+];
+function feedFace() {
+  if (G && !G.over && (B ? started() && !B.done : G.ready) && time-spokeAt > 4.4) {
+    lastTaunt = (lastTaunt + 1) % TAUNTS.length;
+    say(B ? B.elapsed > 50 ? 'Last ten seconds. Steal one back!' :
+      `I can see ${B.flags.filter(f => f.owner === null).length} unclaimed flags. Where are you going?`
+      : G.danger > .4 ? 'Right behind you.' : TAUNTS[lastTaunt]);
+    spokeAt = time;
+  }
+  const c = prepare($('faceArt'),64,64), talking = time-spokeAt < 1.65;
+  const smirk = G.echo != null, tint = smirk ? '#8e80ff' : '#ff4f80';
+  c.translate(0,1.5*Math.sin(time*4));
+  box(c,'#050e29',6,2,52,60,14); box(c,tint,9,5,46,54,11);
+  box(c,'#33143b',24,8,16,4,3);
+  if (time%3.6 < .11) line(c, INK,4,'M19 30H45');
+  else eye(c,32,29,13,Math.sin(time*3),0,true);
+  line(c,INK,3,smirk ? 'M22 52Q32 40 42 52' : 'M21 46Q31 56 43 45');
+  if(talking) box(c,INK,25,46,14,3+6*Math.abs(Math.sin(time*17)),5);
+}
 function hud() {
   if (B) return battleHud();
   const total = G.rules.pages;
@@ -477,7 +524,21 @@ const drawPage = c => {
   line(c, '#fff9cc', 3, `M18 ${-19-spark}v${spark*2}M${18-spark} -19h${spark*2}`);
   c.fillStyle = '#8a5b00'; for (const [y, w] of [[-12, 24], [-4, 24], [4, 24], [12, 14]]) c.fillRect(-12, y, w, 3);
 };
+const drawFlag = flag => c => {
+  const col = flag.owner === null ? '#ffe295' : TEAM[flag.owner];
+  const bob = 3 * Math.sin(time*5 + flag.cell);
+  dot(c, col+'50',32,34,31);
+  line(c, '#07162c', 10, 'M19 9V55M9 56H30');
+  line(c, '#fff9da', 5, 'M19 9V55M9 56H30');
+  shape(c, col, `M21 8Q30 3 41 9T61 ${8+bob}L60 ${35+bob}Q52 41 41 35T21 35Z`);
+  c.fillStyle='#112343'; c.font='900 21px sans-serif'; c.textAlign='center';
+  c.fillText(flag.owner === null ? '★' : String(flag.owner+1),40,30);
+};
 const drawTrap = t => c => {
+  if (t.warning) {
+    c.strokeStyle = '#ffb04f'; c.lineWidth=5; c.beginPath(); c.arc(32,32,25,-1.57,6.28*t.warning-1.57); c.stroke();
+    line(c,'#ffe2a0',6,'M32 19V34M32 43V44'); return;
+  }
   const s = Math.max(.01, Math.min(1, .58 + (5 - t.left) * 7, t.left * 3));
   c.translate(32, 32); c.scale(s, s); c.rotate(Math.sin(time * 14) * .09);
   dot(c, '#ff3d6e33', 0, 0, 36); box(c, '#14060c', -29, -21, 58, 42, 11); box(c, '#ff3d6e', -26, -18, 52, 36, 9);
@@ -511,10 +572,14 @@ function drawView(c, left, width, P) { // what one runner sees; the camera follo
     c.globalAlpha = .28; c.strokeStyle = '#d8f3ff'; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 3 + i % 4 * 2, 0, 7); c.stroke();
   }
   c.globalAlpha = 1;
+  if (B) {
+    for (const flag of B.flags) sprite(c, ...at(flag.cell), tile, drawFlag(flag), 1.04);
+  } else {
   if (ready) { c.globalAlpha = .4 + .3 * Math.sin(time * 6); dot(c, '#ffc857', (bx + .5) * tile, (by + .5) * tile, tile * .95); }
   c.strokeStyle = '#ffc857'; c.lineWidth = 4; c.setLineDash(ready ? [] : [8, 6]); c.beginPath(); c.roundRect(bx * tile + 1, by * tile + 1, tile - 2, tile - 2, 8); c.stroke(); c.setLineDash([]);
   c.globalAlpha = ready ? 1 : .75; sprite(c, bx, by, tile, PROPS.bed, .95); c.globalAlpha = 1;
   for (const p of P.pages) sprite(c, ...at(p), tile, drawPage);
+  }
   if (P.memory) {
     const [x, y] = at(P.memory.cell);
     c.strokeStyle = '#ff86aa'; c.lineWidth = 5;
@@ -589,11 +654,13 @@ function drawView(c, left, width, P) { // what one runner sees; the camera follo
     g.addColorStop(0, '#ff3d6e00'); g.addColorStop(1, `rgba(255,61,110,${.55 * P.danger})`); c.fillStyle = g; c.fillRect(0, 0, width, SPAN);
   }
   const [near] = goals(P).map(at).sort((a, b) => Math.hypot(a[0] - px, a[1] - py) - Math.hypot(b[0] - px, b[1] - py));
+  if (near) {
   const gx = (near[0] + .5) * tile - ox, gy = (near[1] + .5) * tile - oy;
   if (gx < 0 || gy < 0 || gx > width || gy > SPAN) {
     const X = Math.max(38, Math.min(width - 38, gx)), Y = Math.max(38, Math.min(SPAN - 38, gy));
     c.save(); c.translate(X, Y); c.rotate(Math.atan2(gy - Y, gx - X)); c.translate(Math.sin(time * 6) * 4, 0);
     dot(c, INK, 0, 0, 25); c.fillStyle = '#ffc857'; c.fill(new Path2D('M18 0L-8 -15L-2 0L-8 15z')); c.restore();
+  }
   }
   // Keep overlays out of the runner's way at the top corners.
   const sx = (px + .5) * tile - ox, sy = (py + .5) * tile - oy;
@@ -602,19 +669,20 @@ function drawView(c, left, width, P) { // what one runner sees; the camera follo
     c.save();
     if (sx < 235 && sy < 120) c.translate(0, SPAN - 84);
     c.textAlign = 'left'; c.font = '700 21px "Trebuchet MS",sans-serif';
-    const n = Math.floor(P.charges), total = G.rules.pages;
+    const n = Math.floor(P.charges);
     box(c, '#0e1226cc', 10, 10, 190, 64, 10); box(c, TEAM[P.id], 10, 10, 6, 64, 3);
-    c.fillStyle = '#fff3e0'; c.fillText(P.pages.size ? `Homework ${total - P.pages.size}/${total}` : 'Get to bed!', 26, 36);
+    c.fillStyle = '#fff3e0'; c.fillText(`P${P.id+1} · ${P.caps} captures`, 26, 36);
     c.fillStyle = n ? '#ffc857' : '#a9b1d6'; c.fillText(n ? `${P.id ? 'Enter' : 'Space'}: Send x${n}` : `Send: ${P.charges * 2}/2 rare`, 26, 63);
     c.restore();
   }
-  if (B && P.over) {
+  if (B && (P.respawn || B.done)) {
     box(c, '#0e1226cc', width / 2 - 130, SPAN / 2 - 34, 260, 68, 14); c.textAlign = 'center'; c.font = '700 34px "Trebuchet MS",sans-serif';
-    c.fillStyle = P.over === 'bed' ? '#ffc857' : '#ff7a9c'; c.fillText(P.over === 'bed' ? 'In bed!' : 'Caught!', width / 2, SPAN / 2 + 12);
+    c.fillStyle = TEAM[P.id]; c.fillText(B.done ? 'Time!' : `Respawn · ${Math.ceil(P.respawn)}s`, width / 2, SPAN / 2 + 12);
   }
   c.restore();
 }
 function drawPlayer(c, P) {
+  if (P.respawn) return;
   const tile = TILE, [px, py] = spot(P.me), X = (px + .5) * tile, Y = (py + .5) * tile, moving = P.me.dir !== null, full = c.globalAlpha;
   if (B) { c.strokeStyle = TEAM[P.id]; c.lineWidth = 4; c.beginPath(); c.ellipse(X, Y + tile * .42, tile * .42, tile * .16, 0, 0, 7); c.stroke(); }
   if (!B) {
@@ -647,10 +715,17 @@ function drawMap(c, width, P, at, lower) { // the whole dive at a glance
   m.open.forEach((open, i) => { if (open) c.fillRect(left + (i % m.size) * k, top + Math.floor(i / m.size) * k, k+.2, k+.2); });
   c.globalAlpha = 1;
   const mark = ([x, y], color, r) => { dot(c, INK, left + (x + .5) * k, top + (y + .5) * k, r + 1.5); dot(c, color, left + (x + .5) * k, top + (y + .5) * k, r); };
+  if (B) {
+    for (const f of B.flags) {
+      const [x,y] = at(f.cell);
+      box(c, f.owner === null ? '#ffdb78' : TEAM[f.owner], left+x*k-2,top+y*k-2,9,9,1);
+    }
+  } else {
   for (const p of P.pages) mark(at(p), '#ffc857', 3);
   const [bx, by] = at(P.bed); box(c, '#ffc857', left + bx * k - 3, top + by * k - 2, 11, 8, 2);
+  }
   for (const f of G.foes) mark(spot(f), B ? TEAM[prey(f)] : f.kind === 'phone' ? '#ff3d6e' : '#9d6bff', 3.5);
-  if (B) mark(spot(B.players[1 - P.id].me), '#fff3e0', 2.5);
+  if (B && !B.players[1-P.id].respawn) mark(spot(B.players[1 - P.id].me), TEAM[1-P.id], 4.5);
   if (P.memory) {
     const [x,y] = at(P.memory.cell);
     c.strokeStyle = '#ff86aa'; c.lineWidth = 3; c.beginPath();
@@ -696,7 +771,7 @@ function frame(now) {
   if (!$('battle').hidden) { portrait($('pick1').firstElementChild, save.battleHero, false); portrait($('pick2').firstElementChild, rivalHero, false); }
   if (!$('menu').hidden) HEROES.forEach((h, i) => portrait($('heroes').children[i].firstChild, h.id, i > 0 && !save.stars[i - 1]));
   if (G?.joined && !$('over').hidden) portrait($('unlockArt'), G.joined.id, false);
-  if (G && !$('game').hidden) { update(dt); if (!$('game').hidden) drawBoard(); }
+  if (G && !$('game').hidden) { update(dt); if (!$('game').hidden) { drawBoard(); feedFace(); } }
 }
 function update(dt) {
   fx = fx.filter(r => (r.t += dt * 1.8) < 1); floats = floats.filter(f => (f.t -= dt) > 0);
@@ -749,7 +824,7 @@ $('music').onclick = () => {
 $('share').onclick = async () => {
   const link = location.protocol.startsWith('http') && !['localhost','127.0.0.1','[::1]'].includes(location.hostname) ? `\n${location.href.split('#')[0]}` : '';
   const result = G.over === 'bed' ? `in bed after ${G.time.toFixed(1)}s ${'⭐'.repeat(stars(G))}` : `my ${G.by} caught me`;
-  const text = B ? `One More Scroll battle: ${label(0)} ${B.wins[0]}, ${label(1)} ${B.wins[1]}.${link}`
+  const text = B ? `One More Scroll · Flag Control · ${label(0)} ${B.points[0]} – ${B.points[1]} ${label(1)} · Match ${B.wins.join('–')}.${link}`
     : G.mode === 'daily' ? `One More Scroll · Daily ${G.day}\n${G.over === 'bed' ? G.time.toFixed(1) + 's' : 'Caught'} · ${G.echoes} echoes · Run ${save.calendar[G.day].attempts}\n${G.over === 'bed' && Daily.target(G.day).met(G) ? '⭐ Gold' : '🎯'} · ${Daily.target(G.day,G).label}\n${Daily.week(save.calendar, G.day).map(d => ({'★':'🟨','✓':'🟩','·':'🟦','–':'⬜'})[d.mark]).join('')}\nCan you beat my run?${link}`
     : `One More Scroll, ${nightTitle()}: ${result}\nThe Feed guessed ${G.called} of my ${G.turns} turns. Blue is where I surprised it.\n${G.trail.map(hit => hit ? '🟥' : '🟦').join('')}${link}`;
   try { await navigator.clipboard.writeText(text); $('share').textContent = 'Copied'; }

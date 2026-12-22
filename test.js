@@ -119,26 +119,41 @@ for (const hero in SKILLS) {
 }
 console.table(runners);
 
-// Battle: two equal bots must split the wins, a careful one must beat autopilot, and every round must end.
-function battle(names, seed) {
-  const B = newBattle(seed, ['kiko', 'mochi'], [newBrain(), newBrain()]);
-  B.players.forEach((p, i) => p.id = i);
-  let t = 0, sends = 0;
-  while (winner(B) === undefined && (t += 1 / 30) < 180) {
-    // Equal bots react in the same instant, so take turns at who gets to answer last.
-    const order = Math.floor(t * 30) % 2 ? [0, 1] : [1, 0];
-    order.forEach(i => { const p = B.players[i]; drive(names[i], p); if (names[i] === 'careful' && p.stun <= 0 && B.foes.some(f => prey(f) === i && f.gap < 3)) sends += send(B, i); });
-    tickBattle(B, 1 / 30);
+// Territory control, symmetric arenas, stealing, contested flags and safe respawns.
+const arena = seed => newBattle(seed, ['kiko','mochi'], [newBrain(), newBrain()]);
+for (let seed = 0; seed < 100; seed++) {
+  const B = arena(seed), m = B.players[0].m, reach = distances(m, [B.players[0].spawn]);
+  assert.equal(new Set(B.flags.map(f => f.cell)).size, 9);
+  assert(B.flags.every(f => reach[f.cell] < Infinity));
+  m.open.forEach((o,c) => { if (o) assert(m.open[m.open.length - 1 - c] && exits(m,c).length > 1); });
+}
+const B = arena(9), [a,b] = B.players, flag = B.flags[0];
+a.me.cell = b.me.cell = flag.cell;
+tickBattle(B, .01);
+assert.equal(flag.owner, null);
+b.me.cell = b.spawn;
+for (let t=0; t<31; t++) tickBattle(B, 1/30);
+assert.equal(B.points[0], 1);
+a.me.cell = a.spawn; b.me.cell = flag.cell;
+tickBattle(B, .01);
+assert.equal(flag.owner, 1);
+b.stun = 0; B.foes[1].cell = b.me.cell;
+tickBattle(B, .01);
+assert(b.respawn && !send(B,1) && winner(B) === undefined);
+for (let t=0; t<61; t++) tickBattle(B, 1/30);
+assert(!b.respawn && b.me.cell === b.spawn && b.stun > 0);
+assert(send(B,1));
+for (let t=0; t<1800; t++) tickBattle(B, 1/30);
+assert.equal(winner(B), 1);
+assert.equal(B.points[1], 59);
+for (let seed=0; seed<8; seed++) {
+  const match = arena(seed);
+  for(let i=0; i<1800; i++) {
+    if (!(i % 3)) match.players.forEach(p => { if (!p.respawn) drive('careful',p); });
+    tickBattle(match,1/30);
   }
-  assert(winner(B) !== undefined, `battle ${seed} never ends`);
-  return { won: winner(B), t, sends, bed: B.players.some(p => p.over === 'bed') };
+  assert(match.players.every(p => p.caps > 0));
+  assert(winner(match) !== undefined);
+  assert(match.points[0] + match.points[1] <= 540);
 }
-const match = {};
-for (const names of [['careful', 'careful'], ['careful', 'autopilot'], ['autopilot', 'careful']]) {
-  const all = Array.from({ length: 200 }, (_, i) => battle(names, i)), avg = f => +(all.reduce((s, x) => s + f(x), 0) / 200).toFixed(2);
-  match[names.join(' v ')] = { first: avg(x => x.won === 0), second: avg(x => x.won === 1), 'won in bed': avg(x => x.bed), seconds: avg(x => x.t), sends: avg(x => x.sends) };
-}
-console.table(match);
-assert(Math.abs(match['careful v careful'].first - match['careful v careful'].second) < .2, 'battle must be fair');
-assert(match['careful v autopilot'].first > .6 && match['autopilot v careful'].second > .6, 'attention must win battles');
 console.log('ok');
