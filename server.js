@@ -17,6 +17,7 @@ const server = http.createServer(async (req, res) => {
     res.end(JSON.stringify(data));
   };
   const route = req.url.split('?')[0];
+  if (route === '/healthz' && req.method === 'GET') return json(200, { ok: true });
   const board = /^\/api\/times\/(0|[1-9]\d?)$/.exec(route);
   if (!board) {
     const file = route === '/' ? 'index.html' : route.slice(1);
@@ -43,4 +44,4 @@ const server = http.createServer(async (req, res) => {
     return json(200,top.all(n));
   } catch { return json(400,{error:'Could not record this run'}); }
 });
-server.listen(Number(process.env.PORT || 8090), process.env.HOST || '127.0.0.1', () => console.log('Flag Control & time trials',server.address()));
+server.listen(Number(process.env.PORT || 8090), process.env.HOST || (process.env.RENDER ? '0.0.0.0' : '127.0.0.1'), () => console.log('Flag Control & time trials',server.address()));
