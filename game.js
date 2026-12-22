@@ -3,7 +3,7 @@ const SPAN = 720, TILE = 56; // logical height of the board, and of one square
 const any = list => list[Math.floor(Math.random() * list.length)];
 
 const NIGHTS = [
-  { name: 'Monday', text: 'Your bed is at the bottom. One phone wants you back up.' },
+  { name: 'Monday', text: 'Collect both pages, then reach your bed. Turn away from red alerts to send a decoy down the route your phone predicted.' },
   { name: 'Tuesday', text: 'Deeper tonight. It remembers how you ran on Monday.' },
   { name: 'Wednesday', text: 'The tablet does not follow you. It goes where you will be.' },
   { name: 'Thursday', text: 'Power cut. Watch for the glow.' },
@@ -24,7 +24,7 @@ const HEROES = [
   { id: 'bolt', name: 'Bolt', skill: 'Spam Filter', text: 'Deletes every trap and blocks new ones for 9 seconds.', use: 'Spam blocked. No traps for a while.' },
   { id: 'nana', name: 'Nana', skill: 'Flying Slipper', text: 'Knocks the closest screen back to where it started.', use: 'No phones at bedtime!' },
   { id: 'hoot', name: 'Hoot', skill: 'Blink', text: 'Jump five squares ahead, over traps and screens.', use: 'Blink!' },
-  { id: 'boo', name: 'Boo', skill: 'Vanish', text: 'Screens cannot see or catch you for 3 seconds.', use: 'Now you see me...' },
+  { id: 'boo', name: 'Boo', skill: 'Vanish', text: 'Screens cannot see or catch you for 2 seconds.', use: 'Now you see me...' },
 ];
 const heroOf = id => HEROES.find(h => h.id === id);
 const LINES = {
@@ -94,7 +94,13 @@ const TELL = {
 };
 function react(e, P = G) {
   const [x, y] = spot(P.me);
-  if (e.type === 'trap') { save.traps = (save.traps || 0) + 1; if (!B || save.traps < 4) say(save.traps < 4 ? 'It guessed your next turn and left a trap. Go another way!' : any(LINES.trap)); beep(1200, .05); beep(1500, .08, .06); }
+  if (e.type === 'trap') { save.traps = (save.traps || 0) + 1; if (!B || save.traps < 4) say(save.traps < 4 ? 'Dodge the red alert to create an echo!' : any(LINES.trap)); beep(1200, .05); beep(1500, .08, .06); }
+  if (e.type === 'echo') {
+    float('ECHO!', x, y);
+    ring(x, y, '#65ffe4', 2.1);
+    if (!B || !B.local) say(P.echoes === 1 ? 'Your phone is chasing the echo. Slip away!' : any(LINES.dodge));
+    [659, 988, 1319].forEach((f, i) => beep(f, .28, i * .065, 'sine', .075));
+  }
   if (e.type === 'dodge') {
     const odds = Math.max(1, Math.round(e.odds * 100));
     if (e.rare) save.rares = (save.rares || 0) + 1;
@@ -103,7 +109,7 @@ function react(e, P = G) {
     ring(x, y, e.rare ? '#7ff5e4' : '#8fe3a4', e.rare ? 2.2 : 1.4);
   }
   if (e.type === 'caughtTurn') {
-    if (!B) say(G.brain.turns < 4 ? `It guessed you would go ${NAMES[e.trap.guess.dir]}.` : TELL[e.trap.guess.why](e.trap.guess.dir, e.trap.s));
+    if (!B) say(G.brain.turns < 4 || !e.trap.guess.why ? `It guessed you would go ${NAMES[e.trap.guess.dir]}.` : TELL[e.trap.guess.why](e.trap.guess.dir, e.trap.s));
     float('Scrolling...', x, y); shake(); beep(220, .25, 0, 'sawtooth', .1); navigator.vibrate?.(120);
   }
   if (e.type === 'slipper') { fx.push({ x: e.from[0], y: e.from[1], x0: x, y0: y, slipper: true, t: 0 }); shake(); beep(500, .1, 0, 'square', .06); beep(160, .2, .12, 'square', .08); }
@@ -153,6 +159,7 @@ function finish() {
   $('read').innerHTML = G.turns
     ? `The Feed guessed ${G.called} of your ${G.turns} turns<i style="--p:${Math.round(G.called / G.turns * 100)}%"></i>${habit()}`
     : 'The Feed learns your turns as you run. Do not let it know you too well.';
+  if (G.echoes) $('read').innerHTML += `<p>Echoes sent &nbsp; <b>×${G.echoes}</b></p>`;
   if (G.rarest < 1) $('read').innerHTML += `<p>Rarest turn: ${Math.max(1, Math.round(G.rarest * 100))}% chance</p>`;
   $('home').textContent = 'All nights'; $('again').disabled = false;
   $('again').textContent = !won ? 'One more try' : G.mode === 'daily' ? 'Beat that time' : n === 4 ? 'You beat the week. Overtime?' : n > 4 ? 'One more night' : `On to ${NIGHTS[n + 1].name}`;
@@ -171,6 +178,10 @@ function habit() {
 function show(id) {
   for (const s of ['title', 'menu', 'battle', 'game', 'over']) $(s).hidden = s !== id;
   $('scroll').hidden = true;
+  document.body.dataset.screen = id;
+  const controls = $('audioControls');
+  if (id === 'game') $('quit').before(controls);
+  else if (controls.parentElement !== document.querySelector('main')) document.querySelector('main').prepend(controls);
   if (id === 'menu') { B = null; menu(); }
   scrollTo(0, 0);
 }
@@ -218,14 +229,9 @@ function hud() {
   $('skill').textContent = G.charges ? `${skill} x${G.charges}` : `${skill} used`;
 }
 function shake() { const s = $('stage'); s.classList.remove('shake'); void s.offsetWidth; s.classList.add('shake'); }
-let audio;
-function beep(freq, length, delay = 0, type = 'sine', volume = .1) {
-  if (save.muted || !window.AudioContext) return;
-  audio ??= new AudioContext();
-  const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + delay;
-  o.type = type; o.frequency.value = freq;
-  g.gain.setValueAtTime(volume, t); g.gain.exponentialRampToValueAtTime(.001, t + length);
-  o.connect(g).connect(audio.destination); o.start(t); o.stop(t + length);
+const beep = score.cue;
+for (const event of ['pointerdown', 'keydown', 'click']) {
+  addEventListener(event, score.wake, { capture: true });
 }
 
 /* ---------- drawing (every sprite is drawn in a 64x64 square) ---------- */
@@ -397,6 +403,30 @@ function drawView(c, left, width, P) { // what one runner sees; the camera follo
   c.strokeStyle = '#ffc857'; c.lineWidth = 4; c.setLineDash(ready ? [] : [8, 6]); c.beginPath(); c.roundRect(bx * tile + 1, by * tile + 1, tile - 2, tile - 2, 8); c.stroke(); c.setLineDash([]);
   c.globalAlpha = ready ? 1 : .75; sprite(c, bx, by, tile, PROPS.bed, .95); c.globalAlpha = 1;
   for (const p of P.pages) sprite(c, ...at(p), tile, drawPage);
+  for (const t of P.traps) {
+    if (t.junction == null) continue;
+    const [x, y] = at(t.junction), [a, b] = at(t.cell);
+    c.save(); c.translate((x + .5) * tile, (y + .5) * tile);
+    c.rotate(Math.atan2(b - y, a - x));
+    c.translate(4 * Math.sin(time * 10), 0);
+    for (const u of [-14, 2]) line(c, '#ff6886', 7, `M${u} -11l11 11 -11 11`);
+    c.restore();
+  }
+  if (P.echo) {
+    const e = P.echo, [x, y] = spot(e);
+    c.save();
+    c.strokeStyle = '#6dffe4'; c.lineWidth = 5; c.lineJoin = 'round';
+    c.setLineDash([9, 8]); c.lineDashOffset = -time * 45;
+    c.beginPath();
+    for (const j of e.route.slice(0, Math.floor(e.age * RUN) + 1)) {
+      const [a, b] = at(j); c.lineTo((a + .5) * tile, (b + .5) * tile);
+    }
+    c.lineTo((x + .5) * tile, (y + .5) * tile); c.stroke();
+    c.globalCompositeOperation = 'lighter'; c.globalAlpha = .65;
+    dot(c, '#2de9cf77', (x + .5) * tile, (y + .5) * tile, 34);
+    sprite(c, x, y, tile, drawRunner(P.hero, e.dir, true, false), 1.16);
+    c.restore();
+  }
   for (const t of P.traps) sprite(c, ...at(t.cell), tile, drawTrap(t));
   if (B) { c.globalAlpha = .75; drawPlayer(c, B.players[1 - P.id]); c.globalAlpha = 1; }
   drawPlayer(c, P);
@@ -407,7 +437,7 @@ function drawView(c, left, width, P) { // what one runner sees; the camera follo
     c.globalAlpha = .6; for (const i of goals(P)) { const [x, y] = at(i); dot(c, '#ffc857', (x + .5) * tile, (y + .5) * tile, tile * .16); } c.globalAlpha = 1;
   }
   for (const f of G.foes) { // drawn over the dark: screens glow
-    const target = B ? B.players[prey(f)] : P, [x, y] = spot(f), [tx, ty] = spot(target.me), len = Math.hypot(tx - x, ty - y) || 1;
+    const target = B ? B.players[prey(f)] : P, [x, y] = spot(f), [tx, ty] = spot(f.kind === 'phone' && target.echo || target.me), len = Math.hypot(tx - x, ty - y) || 1;
     // In battle a phone wears the colour of the runner it is hunting.
     sprite(c, x, y, tile, drawPhone(f.kind, (tx - x) / len, (ty - y) / len, target.stun > 0 || f.nap > 0, B ? TEAM[prey(f)] : undefined), 1.15);
   }
@@ -472,6 +502,7 @@ function drawMap(c, width, P, at) { // the whole dive at a glance; walls stay a 
   const [bx, by] = at(P.bed); box(c, '#ffc857', left + bx * k - 3, top + by * k - 2, 11, 8, 2);
   for (const f of G.foes) mark(spot(f), B ? TEAM[prey(f)] : f.kind === 'phone' ? '#ff3d6e' : '#9d6bff', 3.5);
   if (B) mark(spot(B.players[1 - P.id].me), '#fff3e0', 2.5);
+  if (P.echo) mark(spot(P.echo), '#66ffe2', 3);
   mark(spot(P.me), '#ffffff', 4 + Math.sin(time * 6));
 }
 function drawStrip() { // the whole game in one picture
@@ -529,8 +560,18 @@ $('skill').onclick = () => { skill(); $('skill').blur(); };
 $('start').onclick = () => { show('menu'); $('play').focus(); };
 $('back').onclick = () => show('title');
 $('forget').onclick = () => { if (confirm('Erase everything the Feed learned about you? Your stars stay.')) { save.brain = newBrain(); store(); } };
-const muteText = () => $('mute').textContent = save.muted ? 'Sound off' : 'Sound on';
-$('mute').onclick = () => { save.muted = !save.muted; store(); muteText(); $('mute').blur(); };
+function muteText() {
+  $('music').textContent = save.noMusic || save.muted ? '♫ Music off' : '♫ Music on';
+  $('music').setAttribute('aria-pressed', !save.noMusic && !save.muted);
+  $('mute').textContent = save.muted ? 'Unmute' : 'Mute all';
+  $('mute').setAttribute('aria-pressed', !!save.muted);
+}
+$('mute').onclick = () => { save.muted = !save.muted; score.wake(); score.levels(); store(); muteText(); $('mute').blur(); };
+$('music').onclick = () => {
+  if (save.muted || save.noMusic) save.noMusic = save.muted = false;
+  else save.noMusic = true;
+  score.wake(); store(); muteText(); $('music').blur();
+};
 $('share').onclick = async () => {
   const link = location.protocol.startsWith('http') ? `\n${location.href}` : '';
   const result = G.over === 'bed' ? `in bed after ${G.time.toFixed(1)}s ${'⭐'.repeat(stars(G))}` : `my ${G.by} caught me`;

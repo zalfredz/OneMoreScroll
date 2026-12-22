@@ -9,7 +9,12 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<canvas id="sea" aria-hidden="true"></canvas>
 <main>
+  <div id="audioControls">
+    <button id="music" aria-label="Music"></button>
+    <button id="mute" aria-label="Sound"></button>
+  </div>
   <section id="title">
     <h1><img src="logo.svg" alt="One More Scroll" width="640" height="330"></h1>
     <canvas id="hero" aria-hidden="true"></canvas>
@@ -73,7 +78,6 @@
     </div>
     <footer>
       <button id="skill"></button>
-      <button class="quiet" id="mute"></button>
       <button class="quiet" id="quit">Quit</button>
     </footer>
   </section>
@@ -93,6 +97,7 @@
   </section>
 </main>
 <script src="core.js"></script>
+<script src="music.js"></script>
 <script src="game.js"></script>
 <script src="battle.js"></script>
 </body>

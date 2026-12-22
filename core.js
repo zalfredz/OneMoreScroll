@@ -110,7 +110,7 @@ function nightRules(n) { // 0 = Monday ... 4 = Friday, then overtime
   const at = list => list[Math.min(n, list.length - 1)], extra = Math.max(0, n - 4);
   return {
     size: at([15, 17, 19, 19, 21]), deep: at([19, 25, 29, 33, 37]), pages: at([2, 3, 3, 3, 3, 4]), // every night goes deeper
-    phone: Math.min(4.7, at([3.1, 3.5, 2.9, 3, 3.1]) + extra * .1), tablet: n >= 2 ? Math.min(3.6, 1.4 + n * .22) : 0,
+    phone: Math.min(4.7, at([3.1, 3.5, 2.9, 3.1, 3.35]) + extra * .1), tablet: n >= 2 ? Math.min(3.6, 1.4 + n * .22) : 0,
     ahead: at([4, 4, 3, 3, 3]),   // squares of warning before a predicted junction
     cool: at([3, 2, 2, 2, 1.4]),  // seconds between traps
     dark: n === 3 || (n > 5 && n % 3 === 0),
@@ -133,7 +133,7 @@ function newNight(n, seed, brain, hero = 'kiko') {
   const near = [...cells].sort((a, b) => away[a] - away[b]), lurk = squares => near.find(c => away[c] >= squares);
   const G = {
     n, rules, m, brain, hero, pages, bed, me: { cell: start, dir: null, t: 0 }, want: null, wantAge: 0, hist: [], traps: [], forecast: null,
-    foes: [{ kind: 'phone', cell: lurk(14), dir: null, t: 0 }], time: 0, sinceTrap: 0, sinceFlip: 1, slow: 0, stun: 1.5, charges: n < 2 ? 1 : n < 4 ? 2 : 3, fast: 0, boost: 0, hidden: 0, filter: 0,
+    foes: [{ kind: 'phone', cell: lurk(14), dir: null, t: 0 }], time: 0, sinceTrap: rules.cool - .5, echo: null, echoes: 0, sinceFlip: 1, slow: 0, stun: 1.5, charges: n < 2 ? 1 : n < 4 ? 2 : 3, fast: 0, boost: 0, hidden: 0, filter: 0,
     turns: 0, called: 0, hits: 0, trail: [], rarest: 1, par: Math.ceil(route / RUN * 2.5), over: null,
   };
   if (rules.tablet) G.foes.push({ kind: 'tablet', cell: lurk(deep), dir: null, t: 0 });
@@ -168,9 +168,37 @@ function lookAhead(G, events) {
   G.forecast = { ...j, s, guess, trap: null };
   if (G.filter > 0 || G.sinceTrap < G.rules.cool || cell === G.bed || cell === me.cell || G.traps.some(t => t.cell === cell)) return;
   G.sinceTrap = 0;
-  G.forecast.trap = { cell, left: 5, guess, s };
+  G.forecast.trap = { cell, junction: j.cell, left: 5, guess, s };
   G.traps.push(G.forecast.trap);
   events.push({ type: 'trap', guess });
+}
+// A decoy follows the Feed's own prediction, including the next forks.
+// It can lure phones, but never picks up homework or protects the real runner on contact.
+function splitEcho(G, forecast, events) {
+  const { m } = G, route = [forecast.cell];
+  let dir = forecast.guess.dir, hist = [...G.hist, dir].slice(-3);
+  for (let i = 0; i < 7; i++) {
+    const cell = step(m, route.at(-1), dir);
+    route.push(cell);
+    const ways = exits(m, cell).filter(d => d !== back(dir));
+    if (ways.length === 1) dir = ways[0];
+    else {
+      dir = predict(G.brain, situation(G, cell, dir, hist)).dir;
+      hist = [...hist, dir].slice(-3);
+    }
+  }
+  G.echo = { route, age: 0, cell: route[0], dir: forecast.guess.dir, t: 0 };
+  G.echoes++;
+  G.traps = G.traps.filter(t => t !== forecast.trap);
+  events.push({ type: 'echo' });
+}
+function advanceEcho(G, dt) {
+  const e = G.echo;
+  if (!e) return;
+  const pos = (e.age += dt) * RUN, i = Math.floor(pos);
+  if (i >= e.route.length - 1) { G.echo = null; return; }
+  e.cell = e.route[i]; e.t = pos - i;
+  e.dir = exits(G.m, e.cell).find(d => step(G.m, e.cell, d) === e.route[i + 1]);
 }
 function turned(G, cell, from, dir, events) {
   if (from === null || dir === back(from)) return;
@@ -184,7 +212,8 @@ function turned(G, cell, from, dir, events) {
     else {
       const odds = f.guess.odds[dir], rare = odds <= RARE;
       if (rare) { G.boost = .9; G.rarest = Math.min(G.rarest, odds); if (G.n === BATTLE) G.charges = Math.min(3, G.charges + .5); }
-      if (rare || f.trap) events.push({ type: 'dodge', odds, rare });
+      if (f.trap && G.traps.includes(f.trap)) splitEcho(G, f, events);
+      if (rare) events.push({ type: 'dodge', odds, rare });
     }
     G.forecast = null;
   }
@@ -246,7 +275,8 @@ function moveFoe(G, foe, dt) {
   while (go > 0) {
     if (foe.dir === null) {
       let target = me.dir !== null && me.t > .5 ? step(m, me.cell, me.dir) : me.cell;
-      if (G.hidden > 0) target = G.lastSeen;
+      if (G.hidden <= 0 && G.echo && foe.kind === 'phone') target = G.echo.route[Math.min(7, Math.floor(G.echo.age * RUN) + 2)];
+      else if (G.hidden > 0) target = G.lastSeen;
       let dist = distances(m, [target]);
       foe.behind = dist[foe.cell];
       if (G.hidden <= 0 && foe.kind === 'tablet' && dist[foe.cell] > 4) dist = distances(m, [predictedSpot(G)]);
@@ -261,6 +291,7 @@ function moveFoe(G, foe, dt) {
 function tickRunner(G, dt, events) {
   G.time += dt; G.sinceTrap += dt; G.sinceFlip += dt; G.wantAge += dt; G.slow -= dt; G.stun -= dt; G.fast -= dt; G.boost -= dt; G.hidden -= dt; G.filter -= dt;
   G.traps = G.traps.filter(t => (t.left -= dt) > 0);
+  advanceEcho(G, dt);
   movePlayer(G, dt, events);
 }
 function chase(G, foe, dt, events) {
@@ -318,7 +349,7 @@ function press(G, dir) { G.want = dir; G.wantAge = 0; }
 const SKILLS = {
   kiko(G) { G.stun = 3; G.traps = []; G.forecast = null; return []; },     // Do Not Disturb: every screen sleeps
   mochi(G) { G.fast = 2.5; G.slow = 0; return []; },                       // Zoomies: faster, and traps do nothing
-  boo(G) { G.hidden = 3; G.lastSeen = G.me.cell; return []; },             // Boo: they search where you were
+  boo(G) { G.hidden = 2; G.lastSeen = G.me.cell; return []; },             // Boo: they search where you were
   bolt(G) { G.filter = 9; G.traps = []; G.forecast = null; G.slow = 0; return []; }, // Spam filter: no traps
   nana(G) {                                                                // Slipper: the closest screen flies home
     const foe = [...G.foes].sort((a, b) => a.gap - b.gap)[0], from = place(G.m, foe);

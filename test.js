@@ -8,6 +8,33 @@ for (let seed = 0; seed < 300; seed++) for (const [size, deep] of [[15, 19], [19
 }
 assert.deepEqual(newNight(3, 5, newBrain()).m, newNight(3, 5, newBrain()).m, 'the daily maze must match for everyone');
 
+// Follow an actual forecast at a fork, then test the other branch on the same seed.
+for (const dodge of [false, true]) {
+  const p = newNight(0, 42, newBrain());
+  p.sinceTrap = 10;
+  press(p, exits(p.m, p.me.cell)[0]);
+  for (let i = 0; i < 120 && !p.forecast?.trap; i++) tick(p, 1 / 60);
+  const f = p.forecast;
+  assert(f?.trap);
+  const turn = dodge ? f.s.legal.find(d => d !== f.guess.dir) : f.guess.dir;
+  for (let i = 0; i < 120 && !p.echo && !p.hits; i++) {
+    if (step(p.m, p.me.cell, p.me.dir) === f.cell) press(p, turn);
+    tick(p, 1 / 60);
+  }
+  assert.equal(p.hits, dodge ? 0 : 1);
+  assert.equal(p.echoes, dodge ? 1 : 0);
+  assert(!p.traps.includes(f.trap));
+  if (dodge) {
+    assert.equal(p.echo.route[1], f.trap.cell);
+    p.stun = 4;
+    for (let i = 0; i < 90; i++) {
+      if (p.echo) assert(p.m.open[p.echo.cell] && exits(p.m, p.echo.cell).includes(p.echo.dir));
+      tick(p, 1 / 60);
+    }
+    assert.equal(p.echo, null);
+  }
+}
+
 // Bots steer with the same press() as a player.
 const bots = {
   // Shortest way to the goal, eyes closed.

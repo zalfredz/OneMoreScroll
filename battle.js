@@ -61,11 +61,11 @@ function tellSent(i) {
 }
 
 // What the guest needs to draw a frame. Everything else stays with the host.
-const PLAYER = ['facing', 'slow', 'fast', 'boost', 'stun', 'charges', 'over', 'by', 'time', 'turns', 'called', 'rarest'], SPOT = ['cell', 'dir', 't'], FOE = [...SPOT, 'sent', 'nap', 'gap'];
+const PLAYER = ['echo', 'echoes', 'facing', 'slow', 'fast', 'boost', 'stun', 'charges', 'over', 'by', 'time', 'turns', 'called', 'rarest'], SPOT = ['cell', 'dir', 't'], FOE = [...SPOT, 'sent', 'nap', 'gap'];
 function sendFrame() {
   net.send({
     type: 'frame', ready: B.ready, events: pending[1],
-    players: B.players.map(p => ({ ...Object.fromEntries(PLAYER.map(k => [k, p[k]])), me: p.me, pages: [...p.pages], traps: p.traps.map(t => ({ cell: t.cell, left: t.left })) })),
+    players: B.players.map(p => ({ ...Object.fromEntries(PLAYER.map(k => [k, p[k]])), me: p.me, pages: [...p.pages], traps: p.traps.map(t => ({ cell: t.cell, left: t.left, junction: t.junction })) })),
     foes: B.foes.map(f => Object.fromEntries(FOE.map(k => [k, f[k]]))),
   });
   sinceFrame = 0; pending = [[], []];
@@ -130,7 +130,7 @@ function finishBattle() {
   $('unlock').hidden = true;
   $('read').innerHTML = B.players.map((p, i) => {
     const k = p.turns ? Math.round(p.called / p.turns * 100) : 0;
-    return `The Feed guessed ${k}% of ${you(i) ? 'your' : `${names[i]}'s`} turns<i style="--p:${k}%"></i>`;
+    return `${names[i]} · ${p.echoes} echoes · ${k}% predicted<i style="--p:${k}%"></i>`;
   }).join('');
   $('again').textContent = over ? 'Rematch' : 'Next round'; $('again').disabled = true;
   $('home').textContent = 'Leave battle';
