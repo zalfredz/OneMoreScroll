@@ -28,7 +28,7 @@ const server = http.createServer(async (req, res) => {
   const n = Number(board[1]);
   if (n >= Trial.count) return json(404,{error:'Unknown course'});
   if (req.method === 'GET') return json(200,top.all(n));
-  if (req.method !== 'POST' || req.headers['content-type'] !== 'application/json') return json(400,{error:'JSON required'});
+  if (req.method !== 'POST' || !req.headers['content-type']?.startsWith('application/json')) return json(400,{error:'JSON required'});
   try {
     let body = '';
     req.setEncoding('utf8');

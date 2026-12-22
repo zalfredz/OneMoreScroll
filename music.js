@@ -102,7 +102,7 @@ const score = (() => {
     if (next < ctx.currentTime) next = ctx.currentTime + .018;
     const run = G && !$('game').hidden && (B ? started() && !B.done : G.ready && !G.over);
     const danger = run && G.danger > .23;
-    const final = run && !G.pages.size;
+    const final = run && (B ? B.elapsed > 50 : !G.pages.size);
     const unit = 15 / (run ? final ? 146 : danger ? 138 : 124 : 96);
     while (next < ctx.currentTime + .13) {
       const s = stepNo % 16, bar = (stepNo >> 4) % 16;

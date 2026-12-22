@@ -59,6 +59,12 @@ if (save.daily?.day && save.daily.best != null) {
   save.calendar[save.daily.day] ??= { best: save.daily.best, attempts: 1 };
   delete save.daily;
 }
+function weekMarks(day) {
+  return Daily.week(save.calendar, day).map(d => {
+    const result = { '★':'gold', '✓':'cleared', '·':'attempted', '–':'unplayed' }[d.mark];
+    return `<span class="${result}" aria-label="${d.day} ${result}">${d.label}<b>${d.mark}</b></span>`;
+  }).join('');
+}
 function dailyPreview() {
   const day = today(), entry = save.calendar[day];
   const text = entry?.gold ? `★ Gold · ${entry.best.toFixed(1)}s`
@@ -66,16 +72,13 @@ function dailyPreview() {
   $('dailyPreview').textContent = text;
   $('dailyGoal').textContent = Daily.target(day).label;
   $('dailyInfo').textContent = entry?.best != null ? text : 'Same maze for everyone · Kiko';
+  $('dailyWeek').innerHTML = `<div class="week"><div>${weekMarks(day)}</div></div>`;
 }
 function dailyReport() {
-  const days = Daily.week(save.calendar, G.day), entry = save.calendar[G.day];
+  const entry = save.calendar[G.day];
   const won = G.over === 'bed', goal = Daily.target(G.day, G);
   const summary = won && goal.met(G) ? '★ Gold earned' : '★ ' + goal.label;
-  const marks = days.map(d => {
-    const result = { '★':'gold', '✓':'cleared', '·':'attempted', '–':'unplayed' }[d.mark];
-    return `<span class="${result}" aria-label="${d.day} ${result}">${d.label}<b>${d.mark}</b></span>`;
-  }).join('');
-  return `<div class="week"><strong>${summary}</strong><span>Run ${entry.attempts}</span><div>${marks}</div></div>`;
+  return `<div class="week"><strong>${summary}</strong><span>Run ${entry.attempts}</span><div>${weekMarks(G.day)}</div></div>`;
 }
 const nightTitle = () => B ? `Round ${B.round}`
   : G.mode === 'daily' ? 'Daily maze' : G.mode === 'custom' ? 'Custom daily'
@@ -97,7 +100,7 @@ function start(mode, n, retrySeed, memory) {
   $('cardTitle').textContent = nightTitle();
   const goal = `Grab ${G.pages.size} pages. Reach bed.`;
   $('cardText').textContent = mode === 'daily' ? `${goal} ★ ${Daily.target(day, G).label}.`
-    : mode === 'custom' ? `${levelName(n)} · ${G.foes.length} catcher${G.foes.length === 1 ? '' : 's'}. ${goal}`
+    : mode === 'custom' ? `${levelName(n)} · ${G.foes.length} guard${G.foes.length === 1 ? '' : 's'}. ${goal}`
     : mode === 'overtime' ? `They get faster each dive. ${goal}` : `${NIGHTS[n].text} ${goal}`;
   if (n === 0 && !daily) say('Dodge red alerts. I’ll chase your echo!');
   if (G.memory) {
@@ -108,6 +111,7 @@ function start(mode, n, retrySeed, memory) {
 }
 function enterGame() {
   base = null; fx = []; floats = []; held = [];
+  document.activeElement?.blur();
   $('board').setAttribute('aria-label', B ? 'Capture the nine flags. Your color marks the guard chasing you.' : 'Collect the gold pages and reach bed.');
   show('game');
   $('card').className = '';
@@ -232,7 +236,7 @@ function finish() {
   }
   G.joined = joined;
   const next = won && (G.mode === 'week' || G.mode === 'overtime');
-  const fork = won ? null : rematchFork(G);
+  const fork = won || G.mode === 'daily' ? null : rematchFork(G);
   G.next = [next && n >= lastLevel ? 'overtime' : G.mode, next ? n + 1 : n, won ? undefined : G.seed, fork];
   $('overNight').textContent = G.mode === 'daily' ? `Daily maze · ${G.day}` : nightTitle();
   $('overTitle').textContent = won ? G.mode === 'week' ? `${NIGHTS[n].name} clear!` : any(LINES.bed) : 'Caught!';
@@ -305,6 +309,7 @@ function menu() {
   $('destination').textContent = NIGHTS[n].name;
   $('runnerName').textContent = heroOf(save.hero).name;
   $('runnerSkill').textContent = heroOf(save.hero).skill;
+  $('runner').querySelector('.change').textContent = open ? 'Change ›' : `1/${HEROES.length} ›`;
   $('play').textContent = open > lastLevel ? `Replay level ${n+1}` : `▶  Play level ${n+1}`;
   $('play').onclick = () => start('week', n);
   $('nights').innerHTML = '';
@@ -699,9 +704,15 @@ function drawView(c, left, width, P) { // what one runner sees; the camera follo
     c.globalAlpha = .6; for (const i of goals(P)) { const [x, y] = at(i); dot(c, '#ffc857', (x + .5) * tile, (y + .5) * tile, tile * .16); } c.globalAlpha = 1;
   }
   for (const f of G.foes) { // drawn over the dark: screens glow
-    const target = B ? B.players[prey(f)] : P, [x, y] = spot(f), [tx, ty] = spot(f.kind === 'phone' && target.echo || target.me), len = Math.hypot(tx - x, ty - y) || 1;
-    // In battle a phone wears the colour of the runner it is hunting.
-    sprite(c, x, y, tile, drawPhone(f.kind, (tx - x) / len, (ty - y) / len, target.stun > 0 || f.nap > 0, B ? TEAM[prey(f)] : undefined), 1.15);
+    const who = B ? prey(f) : null, target = B ? (who === null ? null : B.players[who]) : P, [x, y] = spot(f);
+    let lx = f.dir != null ? DX[f.dir] : 0, ly = f.dir != null ? DY[f.dir] : 0;
+    if (target) {
+      const [tx, ty] = spot(f.kind === 'phone' && target.echo || target.me), len = Math.hypot(tx - x, ty - y) || 1;
+      lx = (tx - x) / len; ly = (ty - y) / len;
+    }
+    // In battle a guard wears the colour of the runner it is hunting, or amber while neutral.
+    const col = B ? (who === null ? guardColor(f.kind) : TEAM[who]) : undefined;
+    sprite(c, x, y, tile, drawPhone(f.kind, lx, ly, (target?.stun > 0) || f.nap > 0, col), 1.15);
   }
   for (const r of fx.filter(r => r.slipper)) { // Nana's aim is perfect
     const k = Math.min(1, r.t * 2);
@@ -783,7 +794,10 @@ function drawMap(c, width, P, at, lower) { // the whole dive at a glance
   for (const p of P.pages) mark(at(p), '#ffc857', 3);
   const [bx, by] = at(P.bed); box(c, '#ffc857', left + bx * k - 3, top + by * k - 2, 11, 8, 2);
   }
-  for (const f of G.foes) mark(spot(f), B ? TEAM[prey(f)] : guardColor(f.kind), 3.5);
+  for (const f of G.foes) {
+    const who = B ? prey(f) : null;
+    mark(spot(f), B ? (who === null ? guardColor(f.kind) : TEAM[who]) : guardColor(f.kind), 3.5);
+  }
   if (B && !B.players[1-P.id].respawn) mark(spot(B.players[1 - P.id].me), TEAM[1-P.id], 4.5);
   if (P.memory) {
     const [x,y] = at(P.memory.cell);
@@ -930,7 +944,7 @@ function goBack() {
       show('menu');
       return;
     case 'battle':
-      hangUp();
+      if (net) return openLobby();
       show('menu');
       return;
     case 'ranks':
@@ -941,11 +955,15 @@ function goBack() {
   }
 }
 $('back').onclick = goBack;
-$('forget').onclick = () => { if (confirm('Erase everything the Feed learned about you? Your stars stay.')) { save.brain = newBrain(); store(); } };
 function muteText() {
-  $('music').textContent = save.noMusic || save.muted ? '♫ Music off' : '♫ Music on';
-  $('music').setAttribute('aria-pressed', !save.noMusic && !save.muted);
-  $('mute').textContent = save.muted ? 'Unmute' : 'Mute all';
+  const musicOn = !save.noMusic && !save.muted;
+  $('music').textContent = musicOn ? '♫ On' : '♫ Off';
+  $('music').title = musicOn ? 'Turn music off' : 'Turn music on';
+  $('music').setAttribute('aria-label', $('music').title);
+  $('music').setAttribute('aria-pressed', musicOn);
+  $('mute').textContent = save.muted ? '🔇' : '🔊';
+  $('mute').title = save.muted ? 'Unmute all sound' : 'Mute all sound';
+  $('mute').setAttribute('aria-label', $('mute').title);
   $('mute').setAttribute('aria-pressed', !!save.muted);
 }
 $('mute').onclick = () => { save.muted = !save.muted; score.wake(); score.levels(); store(); muteText(); $('mute').blur(); };
@@ -959,7 +977,7 @@ $('share').onclick = async () => {
   const result = G.mode === 'trial' ? (G.over === 'bed' ? `time trial ${raceTime(G.replay.length)}` : 'time trial unfinished') : G.over === 'bed' ? `in bed after ${G.time.toFixed(1)}s ${'⭐'.repeat(stars(G))}` : `my ${G.by} caught me`;
   const text = B ? `One More Scroll · Flag Control · ${label(0)} ${B.points[0]} – ${B.points[1]} ${label(1)} · Match ${B.wins.join('–')}.${link}`
     : G.mode === 'daily' ? `One More Scroll · Daily ${G.day}\n${G.over === 'bed' ? G.time.toFixed(1) + 's' : 'Caught'} · ${G.echoes} echoes · Run ${save.calendar[G.day].attempts}\n${G.over === 'bed' && Daily.target(G.day).met(G) ? '⭐ Gold' : '🎯'} · ${Daily.target(G.day,G).label}\n${Daily.week(save.calendar, G.day).map(d => ({'★':'🟨','✓':'🟩','·':'🟦','–':'⬜'})[d.mark]).join('')}\nCan you beat my run?${link}`
-    : `One More Scroll, ${nightTitle()}: ${result}\nThe Feed guessed ${G.called} of my ${G.turns} turns. Blue is where I surprised it.\n${G.trail.map(hit => hit ? '🟥' : '🟦').join('')}${link}`;
+    : `One More Scroll, ${nightTitle()}: ${result}\nThe Feed guessed ${G.called} of my ${G.turns} turns.${G.trail.length ? ' Blue is where I surprised it.\n' + G.trail.map(hit => hit ? '🟥' : '🟦').join('') : ''}${link}`;
   try { await navigator.clipboard.writeText(text); $('share').textContent = 'Copied'; }
   catch { $('share').textContent = 'Could not copy'; }
   setTimeout(() => $('share').textContent = 'Copy result', 1500);
@@ -982,7 +1000,7 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => { const dir = KEYS[e.key.toLowerCase()]; held = held.filter(h => h !== dir); });
 addEventListener('blur', () => held = []);
-document.querySelectorAll('[data-dir]').forEach(b => b.onpointerdown = () => steer(+b.dataset.dir));
+document.querySelectorAll('[data-dir]').forEach(b => b.onpointerdown = e => { e.preventDefault(); steer(+b.dataset.dir); });
 let touch = null;
 $('stage').onpointerdown = e => { touch = [e.clientX, e.clientY]; $('stage').setPointerCapture(e.pointerId); };
 $('stage').onpointermove = e => { // turn as soon as the finger has moved far enough; one drag can hold several turns

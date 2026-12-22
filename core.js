@@ -414,6 +414,7 @@ function tick(G, dt) {
    The host resolves both moves before awarding flags or points. */
 const SEND = 7, ROUND_SECONDS = 60;
 function newBattle(seed, heroes, brains, guards = 2) {
+  guards = Math.max(2, Math.min(5, Math.floor(guards) || 2));
   const players = heroes.map((hero, i) => newNight(BATTLE, seed, brains[i], hero));
   const { size, deep } = players[0].m, mid = (deep - 1) / 2, rand = seeded(seed);
   const half = makeMaze(size, mid + 1, rand).open.slice(0, mid * size);
@@ -427,12 +428,19 @@ function newBattle(seed, heroes, brains, guards = 2) {
     const home = owner ? mirror(11 * size + 9) : 11 * size + 9;
     return { kind: 'phone', cell: home, home, owner, sent: 0, dir: null, t: 0 };
   });
-  if (guards === 4) {
+  if (guards >= 4) {
     for (const owner of [0,1]) {
       const home = owner ? mirror(9*size+17) : 9*size+17;
       foes.push({kind:'tablet',cell:home,home,owner,sent:0,dir:null,t:0});
     }
     for (const p of players) p.rules.tablet = 2.15;
+  }
+  if (guards === 3 || guards === 5) {
+    // An odd guard patrols the shared centre lane and hunts whichever rival comes closest.
+    foes.push({
+      kind: 'watch', cell: mid * size + 10, home: mid * size + 4, far: mid * size + 16,
+      owner: null, target: null, sentTo: null, hunting: false, outbound: rand() < .5, sent: 0, dir: null, t: 0,
+    });
   }
   players.forEach((p,id) => {
     const spawn = id ? mirror(size + 1) : size + 1;
@@ -441,7 +449,29 @@ function newBattle(seed, heroes, brains, guards = 2) {
   });
   return { players, foes, flags, points: [0,0], elapsed: 0 };
 }
-const prey = foe => foe.sent > 0 ? 1 - foe.owner : foe.owner;
+const prey = foe => foe.owner === null ? (foe.sent > 0 ? foe.sentTo : foe.target) : (foe.sent > 0 ? 1 - foe.owner : foe.owner);
+function moveBattleWatch(B, foe, dt) {
+  const m = B.players[0].m;
+  let go = dt * (foe.hunting ? 3.3 : 1.85);
+  while (go > 0) {
+    if (foe.dir === null) {
+      let dist;
+      if (foe.hunting && foe.target !== null) {
+        const p = B.players[foe.target], me = p.me;
+        const target = me.dir !== null && me.t > .5 ? step(m, me.cell, me.dir) : me.cell;
+        dist = distances(m, [target]);
+      } else {
+        if (foe.cell === (foe.outbound ? foe.far : foe.home)) foe.outbound = !foe.outbound;
+        dist = distances(m, [foe.outbound ? foe.far : foe.home]);
+      }
+      if (dist[foe.cell] === 0) return;
+      foe.dir = exits(m, foe.cell).sort((a, b) => dist[step(m, foe.cell, a)] - dist[step(m, foe.cell, b)])[0];
+    }
+    const need = 1 - foe.t;
+    if (go < need) { foe.t += go; return; }
+    go -= need; foe.cell = step(m, foe.cell, foe.dir); foe.t = 0; foe.dir = null;
+  }
+}
 function tickBattle(B, dt) {
   const events = [[], []];
   if (B.elapsed >= ROUND_SECONDS) return events;
@@ -456,9 +486,44 @@ function tickBattle(B, dt) {
     }
   });
   for (const foe of B.foes) {
-    foe.sent -= dt;
-    const i = prey(foe);
-    if (!B.players[i].respawn) chase(B.players[i], foe, dt, events[i]);
+    foe.sent = Math.max(0, foe.sent - dt);
+    if (foe.owner !== null) {
+      const i = prey(foe);
+      if (!B.players[i].respawn) chase(B.players[i], foe, dt, events[i]);
+      continue;
+    }
+    // Neutral centre watch: chases whoever is sent or closest within sight, and catches either rival.
+    foe.nap = (foe.nap || 0) - dt;
+    if (foe.sent > 0 && foe.sentTo !== null && !B.players[foe.sentTo].respawn) {
+      foe.target = foe.sentTo; foe.hunting = true;
+    } else {
+      foe.sent = 0; foe.sentTo = null;
+      const dist = distances(B.players[0].m, [foe.cell]);
+      let best = null, bestD = 7;
+      for (let i = 0; i < 2; i++) {
+        const p = B.players[i];
+        if (p.respawn || p.hidden > 0 || p.stun > 0) continue;
+        const d = dist[p.me.cell];
+        if (d < bestD || (d === bestD && foe.target === i)) { bestD = d; best = i; }
+      }
+      foe.target = best; foe.hunting = best !== null;
+    }
+    const stunned = foe.target !== null && B.players[foe.target].stun > 0;
+    if (foe.nap <= 0 && !stunned) moveBattleWatch(B, foe, dt);
+    const m = B.players[0].m, [fx, fy] = place(m, foe);
+    foe.gap = Infinity;
+    for (let i = 0; i < 2; i++) {
+      const p = B.players[i];
+      if (p.respawn) continue;
+      const [x, y] = place(m, p.me), gap = Math.hypot(fx - x, fy - y);
+      if (foe.target === i || foe.target === null) foe.gap = Math.min(foe.gap, gap);
+      if (gap < .55 && p.stun <= 0 && p.hidden <= 0 && foe.nap <= 0) {
+        p.deaths++; p.respawn = 2; p.want = null; p.echo = null;
+        p.traps = []; p.forecast = null;
+        if (foe.sentTo === i) { foe.sent = 0; foe.sentTo = null; }
+        events[i].push({ type: 'down' });
+      }
+    }
   }
   for (const flag of B.flags) {
     const [a,b] = B.players.map(p => !p.respawn && p.me.cell === flag.cell && p.me.t < .5);
@@ -481,7 +546,11 @@ function send(B, i) {
   const p = B.players[i], hunting = B.foes.filter(f => prey(f) === i);
   if (p.charges < 1 || p.respawn || !hunting.length || B.elapsed >= ROUND_SECONDS) return false;
   p.charges--;
-  for (const f of hunting) { f.sent = f.owner === i ? SEND : 0; f.nap = .6; }
+  for (const f of hunting) {
+    if (f.owner === null) { f.sent = SEND; f.sentTo = 1 - i; f.target = 1 - i; f.hunting = true; }
+    else f.sent = f.owner === i ? SEND : 0;
+    f.nap = .6;
+  }
   return true;
 }
 function winner(B) {
@@ -501,7 +570,7 @@ const SKILLS = {
   boo(G) { G.hidden = 3; G.lastSeen = G.me.cell; return []; },             // Boo: they search where you were
   bolt(G) { G.filter = 9; clearAlerts(G); G.slow = 0; return []; }, // Spam filter: no traps
   nana(G) {                                                                // Slipper: the closest screen flies home
-    const foe = [...G.foes].sort((a, b) => a.gap - b.gap)[0], from = place(G.m, foe);
+    const foe = [...G.foes].sort((a, b) => (a.gap ?? Infinity) - (b.gap ?? Infinity))[0], from = place(G.m, foe);
     Object.assign(foe, { cell: foe.home, dir: null, t: 0, nap: 2 });
     return [{ type: 'slipper', from }];
   },

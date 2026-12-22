@@ -7,6 +7,8 @@ const started = () => B.ready[0] && B.ready[1];
 function openLobby(note = '') {
   hangUp(); B = null; G = null;
   save.battleHero ??= save.hero;
+  const savedGuards = [2, 3, 4, 5].includes(save.battleGuards) ? save.battleGuards : 2;
+  $('guards').value = String(savedGuards);
   show('battle');
   $('netNote').textContent = note;
   $('invite').hidden = $('cancelRoom').hidden = true;
@@ -24,7 +26,8 @@ const nextHero = id => HEROES[(HEROES.findIndex(h => h.id === id) + 1) % HEROES.
 
 function newMatch(me, heroes) {
   clearTimeout(net.timer);
-  B = { me, heroes, guards: Number($('guards').value), wins: [0, 0], round: 0, brains: [newBrain(), newBrain()] };
+  const g = Number($('guards').value);
+  B = { me, heroes, guards: [2, 3, 4, 5].includes(g) ? g : 2, wins: [0, 0], round: 0, brains: [newBrain(), newBrain()] };
 }
 function startRound(seed = Math.floor(Math.random() * 2 ** 31)) {
   if (Math.max(...B.wins) >= WINS) { B.wins = [0, 0]; B.round = 0; }
@@ -34,7 +37,7 @@ function startRound(seed = Math.floor(Math.random() * 2 ** 31)) {
   sinceFrame = 0; pending = [[], []];
   enterGame();
   $('cardTitle').textContent = `Flag Control · ${B.round}`;
-  $('cardText').textContent = 'Each flag earns 1 point per second. Send guards after your rival. First to win two rounds wins.';
+  $('cardText').textContent = `${B.guards} guards on patrol. Hold flags (1 pt/s). First to 2 rounds wins.`;
   waiting();
   if (net?.host) net.send({ type: 'round', seed, guards: B.guards, heroes: B.heroes, wins: B.wins, round: B.round });
 }
@@ -59,11 +62,11 @@ function tellSent(i) {
   if (net?.host) net.send({ type: 'sent', i });
   const [x, y] = spot(B.players[1 - i].me);
   ring(x, y, TEAM[i], 3); beep(400, .1, 0, 'square', .06); beep(800, .15, .1, 'square', .06);
-  say(i === B.me ? "Sent! Now it is your rival's problem." : 'Your rival sent the phones after you. Run!');
+  say(i === B.me ? "Sent! Guards are chasing your rival." : 'Your rival sent the guards after you. Run!');
 }
 
 // What the guest needs to draw a frame. Everything else stays with the host.
-const PLAYER = ['respawn', 'caps', 'deaths', 'echo', 'echoes', 'facing', 'slow', 'fast', 'boost', 'stun', 'charges', 'over', 'by', 'time', 'turns', 'called', 'rarest'], SPOT = ['cell', 'dir', 't'], FOE = [...SPOT, 'sent', 'nap', 'gap'];
+const PLAYER = ['respawn', 'caps', 'deaths', 'echo', 'echoes', 'facing', 'slow', 'fast', 'boost', 'stun', 'charges', 'over', 'by', 'time', 'turns', 'called', 'rarest'], SPOT = ['cell', 'dir', 't'], FOE = [...SPOT, 'sent', 'sentTo', 'target', 'hunting', 'nap', 'gap'];
 function sendFrame() {
   net.send({
     type: 'frame', elapsed: B.elapsed, points: B.points, owners: B.flags.map(f => f.owner), ready: B.ready, events: pending[1],
@@ -119,9 +122,9 @@ function battleHud() {
   $('timer').textContent = `⚑${heldBy(1)} · ${B.points[1]}  ${teamName(1)}`;
   $('objective').textContent = Math.ceil(ROUND_SECONDS - B.elapsed) + 's';
   $('objective').className = B.elapsed > 50 ? 'go' : '';
-  const n = Math.floor(G.charges);
-  $('skill').disabled = !n || G.respawn > 0;
-  $('skill').textContent = n ? `Send your phone x${n}` : `Send: ${G.charges ? 'one more rare turn' : 'make 2 rare turns'}`;
+  const n = Math.floor(G.charges), hunting = B.foes.some(f => prey(f) === G.id);
+  $('skill').disabled = !n || G.respawn > 0 || !hunting;
+  $('skill').textContent = n ? (hunting ? `Send guards x${n}` : 'Guards sent!') : `Send: ${G.charges ? '1 more rare turn' : '2 rare turns'}`;
 }
 function finishBattle() {
   const w = winner(B), over = w !== null && B.wins[w] >= WINS, names = [label(0), label(1)], you = i => names[i] === 'You';
@@ -243,7 +246,7 @@ function fromGuest(d) { // never trust the other side: only known moves get thro
 function fromHost(d) {
   if (d?.type === 'round' && d.heroes?.length === 2 && d.heroes.every(heroOf)) {
     if (!B) newMatch(1, d.heroes);
-    B.guards = d.guards === 4 ? 4 : 2;
+    B.guards = [2, 3, 4, 5].includes(d.guards) ? d.guards : 2;
     B.wins = d.wins.map(Number); B.round = d.round - 1; startRound(d.seed);
   }
   if (!B) return;
@@ -253,6 +256,7 @@ function fromHost(d) {
 
 $('toBattle').onclick = () => openLobby();
 $('pick1').onclick = () => { save.battleHero = nextHero(save.battleHero); store(); drawPick(); };
+$('guards').onchange = () => { save.battleGuards = Number($('guards').value); store(); };
 $('hostGame').onclick = () => connect();
 $('cancelRoom').onclick = () => openLobby();
 $('joinCode').oninput = e => {
@@ -260,7 +264,7 @@ $('joinCode').oninput = e => {
   $('netNote').textContent = '';
 };
 $('joinCode').onpaste = e => {
-  const text = e.clipboardData.getData('text').trim().toUpperCase();
+  const text = e.clipboardData.getData('text').toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (text.length !== 5) return;
   e.preventDefault();
   $('joinCode').value = text;

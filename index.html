@@ -50,7 +50,6 @@
     <div id="heroes"></div>
     <p id="heroText"></p>
     <button id="choose" class="primary big">Done</button>
-    <button class="quiet" id="forget">Reset AI memory</button>
   </section>
   <section id="dailySetup" class="panel" hidden>
     <h2>Daily maze</h2>
@@ -58,10 +57,11 @@
     <div id="dailyStandard">
       <p class="eyebrow">Today’s bonus</p><strong id="dailyGoal"></strong>
       <p class="small" id="dailyInfo"></p>
+      <div id="dailyWeek"></div>
     </div>
     <div id="dailyOptions" hidden>
       <label>Level<select id="dailyLevel"></select></label>
-      <label>Catchers<select id="catchers"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
+      <label>Guards<select id="catchers"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
       <label>Speed<select id="pace"><option value="0.8">Easy</option><option value="1">Normal</option><option value="1.18">Fast</option></select></label>
       <label>Lights<select id="lights"><option value="on">On</option><option value="off">Off</option></select></label>
       <p class="small">Practice only · No daily score</p>
@@ -87,7 +87,7 @@
     <div id="roomActions">
       <div class="createRow">
         <button class="primary big" id="hostGame">Create room</button>
-        <select id="guards" aria-label="Guards in your room"><option value="2">2 guards</option><option value="4">4 guards</option></select>
+        <select id="guards" aria-label="Guards in your room"><option value="2">2 guards</option><option value="3">3 guards</option><option value="4">4 guards</option><option value="5">5 guards</option></select>
       </div>
       <label for="joinCode">Or join a friend</label>
       <form id="join">

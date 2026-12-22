@@ -32,7 +32,7 @@ async function openRanks(n) {
   let rows;
   try {
     if (!location.protocol.startsWith('http')) throw Error();
-    const response = await fetch('api/times/' + n, {signal:AbortSignal.timeout(3000)});
+    const response = await fetch('api/times/' + n, {signal:AbortSignal.timeout(5000)});
     rows = await response.json();
     if (!response.ok || !Array.isArray(rows)) rows = null;
   } catch { rows = null; }
@@ -94,24 +94,28 @@ function finishTrial() {
       .sort((a,b) => a.frames - b.frames).slice(0,10);
     store();
   }
-  if (shared) {
-    $('postTime').textContent = 'Post as ' + save.alias;
-    $('postTime').hidden = false; $('postTime').disabled = false;
-  }
+  if (shared) postTrialRun(G);
 }
-$('postTime').onclick = async () => {
-  const run = G;
-  $('postTime').disabled = true; $('postTime').textContent = 'Checking replay…';
+async function postTrialRun(run) {
+  $('postTime').hidden = false;
+  $('postTime').disabled = true;
+  $('postTime').textContent = 'Posting to leaderboard…';
   try {
     const res = await fetch('api/times/' + run.n, {
       method:'POST', headers:{'Content-Type':'application/json'}, signal:AbortSignal.timeout(10000),
       body:JSON.stringify({player:save.racer, name:save.alias, replay:run.replay})
     });
-    if (!res.ok) throw Error();
-    if (G === run) openRanks(run.n);
+    const rows = await res.json().catch(() => null);
+    if (!res.ok || !Array.isArray(rows)) throw Error();
+    if (G !== run) return;
+    const rank = rows.findIndex(r => r.name === save.alias && r.frames === run.replay.length);
+    $('postTime').textContent = rank >= 0 ? `Leaderboard #${rank + 1} · View` : 'Posted to leaderboard · View';
+    $('postTime').disabled = false;
+    $('postTime').onclick = () => openRanks(run.n);
   } catch {
     if (G !== run) return;
     $('postTime').disabled = false;
-    $('postTime').textContent = 'Not posted · Try again';
+    $('postTime').textContent = 'Not posted · Retry';
+    $('postTime').onclick = () => postTrialRun(run);
   }
-};
+}

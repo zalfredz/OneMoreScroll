@@ -21,11 +21,25 @@ for (let level = 0; level < 15; level++) {
     assert(run.foes.every(f=>run.m.open[f.cell]));
   }
 }
-const squads = newBattle(123, ['kiko','mochi'], [newBrain(),newBrain()], 4);
-assert.equal(squads.foes.length,4);
-assert(send(squads,0) && squads.foes.every(f => prey(f) === 1));
-for (let frame=0; frame<300; frame++) tickBattle(squads, 1/30);
-assert.equal(squads.foes.filter(f => prey(f) === 0).length,2);
+for (const count of [2, 3, 4, 5]) {
+  const squads = newBattle(123, ['kiko','mochi'], [newBrain(),newBrain()], count);
+  assert.equal(squads.foes.length, count);
+  assert(squads.foes.every(f => squads.players[0].m.open[f.cell]));
+  const watch = squads.foes.find(f => f.kind === 'watch');
+  assert.equal(Boolean(watch), count === 3 || count === 5);
+  assert(send(squads, 0));
+  assert(squads.foes.filter(f => f.owner !== null).every(f => prey(f) === 1));
+  if (watch) {
+    // Neutral watch patrols and can be sent at the rival once it locks onto player 0.
+    watch.target = 0; watch.hunting = true;
+    squads.players[0].charges = 1;
+    assert(send(squads, 0));
+    assert.equal(prey(watch), 1);
+  }
+  for (let frame=0; frame<300; frame++) tickBattle(squads, 1/30);
+  const owned0 = squads.foes.filter(f => f.owner !== null && prey(f) === 0).length;
+  assert.equal(owned0, count >= 4 ? 2 : 1);
+}
 
 // Follow an actual forecast at a fork, then test the other branch on the same seed.
 for (const dodge of [false, true]) {

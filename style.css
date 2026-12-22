@@ -307,7 +307,8 @@ main>#audioControls #back{margin-right:auto}
 .switch button{flex:1;border:0;box-shadow:none;background:none;color:#afc3e2;font-weight:bold}
 .switch [aria-pressed=true]{color:#041a36;background:#81eade}
 #dailyOptions,#dailyStandard{display:grid;width:100%;gap:12px}
-#dailyStandard{padding:16px 0}
+#dailyStandard{padding:10px 0}
+#dailyWeek .week{margin-top:4px;padding-top:10px}
 #dailyGoal{font-size:22px}
 #dailyOptions label{display:flex;align-items:center;justify-content:space-between;font-weight:bold;gap:12px;width:100%}
 select{font:inherit;color:var(--paper);cursor:pointer;background:#112345;border-radius:10px;border:1px solid #587aaf;padding:8px 10px;min-height:44px;max-width:100%}
