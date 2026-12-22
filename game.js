@@ -87,9 +87,9 @@ function start(mode, n, retrySeed, memory) {
   B = null;
   const day = today();
   const daily = mode === 'daily' || mode === 'custom';
-  const seed = daily ? +day.replaceAll('-', '') : retrySeed ?? Math.floor(Math.random() * 2 ** 31);
+  const seed = mode === 'daily' ? +day.replaceAll('-', '') : retrySeed ?? Math.floor(Math.random() * 2 ** 31);
   G = newNight(n, seed, daily ? newBrain() : save.brain, mode === 'daily' ? 'kiko' : save.hero,
-    mode === 'custom' ? save.custom : null);
+    mode === 'custom' ? save.custom : null, mode !== 'daily' && retrySeed !== undefined ? Math.random : null);
   Object.assign(G, { mode, seed, day, ready: false, zone: 0, beat: 0, danger: 0, ending: 0, closeCall: false });
   if (seed === retrySeed && memory) G.memory = memory;
   enterGame();

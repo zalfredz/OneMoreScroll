@@ -175,4 +175,14 @@ for (let seed=0; seed<8; seed++) {
   assert(winner(match) !== undefined);
   assert(match.points[0] + match.points[1] <= 540);
 }
+// A rematch keeps the maze but moves the homework.
+{
+  const first = newNight(4, 77, newBrain()), layouts = new Set();
+  for (let i = 0; i < 20; i++) {
+    const again = newNight(4, 77, newBrain(), 'kiko', null, seeded(i));
+    assert.deepEqual(again.m, first.m); assert.equal(again.bed, first.bed); assert.equal(again.pages.size, first.pages.size);
+    layouts.add([...again.pages].join());
+  }
+  assert(layouts.size > 15, 'homework must move between rematches');
+}
 console.log('ok');

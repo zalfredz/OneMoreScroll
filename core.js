@@ -138,7 +138,7 @@ function nightRules(n) {
     dark: n === 3,
   };
 }
-function newNight(n, seed, brain, hero = 'kiko', custom = null) {
+function newNight(n, seed, brain, hero = 'kiko', custom = null, shuffle = null) { // shuffle: same maze, homework somewhere new
   const rules = nightRules(n);
   if (custom) {
     rules.catchers = custom.catchers;
@@ -148,10 +148,10 @@ function newNight(n, seed, brain, hero = 'kiko', custom = null) {
   const rand = seeded(seed), m = makeMaze(rules.size, rules.deep, rand), { size, deep } = m;
   const cells = m.open.flatMap((o, c) => o ? [c] : []), odd = () => 1 + 2 * Math.floor(rand() * (size >> 1));
   // You start at the surface, the bed is at the bottom, and there is homework at every depth between.
-  const start = size + odd(), away = distances(m, [start]), bed = (deep - 2) * size + odd(), pages = new Set();
+  const start = size + odd(), away = distances(m, [start]), bed = (deep - 2) * size + odd(), pages = new Set(), pick = shuffle ?? rand;
   for (let gap = 6, tries = 0; pages.size < rules.pages; tries++) {
     if (tries === 200) { gap--; tries = 0; }
-    const c = cells[Math.floor(rand() * cells.length)], near = distances(m, [start, bed, ...pages]);
+    const c = cells[Math.floor(pick() * cells.length)], near = distances(m, [start, bed, ...pages]);
     if (near[c] >= gap && Math.floor(c / size / deep * rules.pages) === pages.size) pages.add(c);
   }
   // Par: a clean greedy route, with room left for running away
