@@ -1,0 +1,470 @@
+const $ = id => document.getElementById(id);
+const SPAN = 720; // logical board size
+const any = list => list[Math.floor(Math.random() * list.length)];
+
+const NIGHTS = [
+  { name: 'Monday', text: 'One phone. It wants you back.', floor: '#2b3160', wall: '#4f5ba6', side: '#363f7c', props: ['shelf', 'desk', 'plant', 'shelf'] },
+  { name: 'Tuesday', text: 'It remembers how you ran on Monday.', floor: '#1f3f4a', wall: '#3f7a80', side: '#2b585f', props: ['fridge', 'stove', 'plant', 'desk'] },
+  { name: 'Wednesday', text: 'The tablet does not follow you. It goes where you will be.', floor: '#4a3038', wall: '#96606a', side: '#6e434d', props: ['shelf', 'shelf', 'desk', 'plant'] },
+  { name: 'Thursday', text: 'Power cut. Watch for the glow.', floor: '#26304a', wall: '#50618c', side: '#39476b', props: ['desk', 'fridge', 'shelf', 'plant'] },
+  { name: 'Friday', text: 'The whole Feed is awake.', floor: '#3a1440', wall: '#873a86', side: '#5f2560', props: ['heart', 'play', 'heart', 'play'] },
+];
+// A new runner joins after each night you clear.
+const HEROES = [
+  { id: 'kiko', name: 'Kiko', skill: 'Do Not Disturb', text: 'Every screen falls asleep for 3 seconds.', use: 'Do Not Disturb. Run!' },
+  { id: 'mochi', name: 'Mochi', skill: 'Zoomies', text: 'Run much faster for a moment. Traps do nothing.', use: 'ZOOMIES!' },
+  { id: 'bolt', name: 'Bolt', skill: 'Spam Filter', text: 'Deletes every trap and blocks new ones for 9 seconds.', use: 'Spam blocked. No traps for a while.' },
+  { id: 'nana', name: 'Nana', skill: 'Flying Slipper', text: 'Knocks the closest screen back to where it started.', use: 'No phones at bedtime!' },
+  { id: 'hoot', name: 'Hoot', skill: 'Blink', text: 'Jump five squares ahead, over traps and screens.', use: 'Blink!' },
+  { id: 'boo', name: 'Boo', skill: 'Vanish', text: 'Screens cannot see or catch you for 3 seconds.', use: 'Now you see me...' },
+];
+const heroOf = id => HEROES.find(h => h.id === id);
+const LINES = {
+  trap: ['Saved you a spot.', 'This way, right?', 'I know this turn.', 'You always do this one.', 'Something new for you, just ahead.'],
+  dodge: ['...that was not like you.', 'Who taught you that?', 'Rude. I made that for you.', 'Fine. I am taking notes.', 'You thought about it. I hate that.'],
+  page: ['One less excuse.', 'Homework? At this hour?', 'You could scroll instead.'],
+  caught: ['Gotcha. Just one video.', 'Caught. One more scroll.', 'Welcome back to the Feed.', 'You were never going to bed.'],
+  bed: ['Phone down. Lights out.', 'In bed. The Feed is sulking.', 'Good night. For real this time.'],
+};
+const POSTS = ['POV: it is 2 AM', 'Part 47 is INSANE', 'Wait for it...', 'Cat learns to open fridge', 'He did WHAT?', 'Only 1% notice this', 'This duck has a job', 'Ranking my 9 pillows', 'Soup, but faster', 'Watch this paint dry LIVE', 'Dog reviews a chair', 'I tried sleeping. Part 1'];
+const USERS = ['noodle.daily', 'its_2am_again', 'ducktruth', 'pillow_ranker', 'soupspeed', 'part47guy'];
+const COLORS = ['#ff7a9c', '#ffc857', '#7ad7f0', '#b79cff', '#8fe3a4'];
+
+let save;
+try { save = JSON.parse(localStorage.oms2); } catch {}
+if (!save?.brain?.weight) save = { brain: newBrain(), stars: [], overtime: 0, daily: null, muted: false };
+if (!heroOf(save.hero)) save.hero = 'kiko';
+const store = () => { try { localStorage.oms2 = JSON.stringify(save); } catch {} };
+const today = () => new Date().toLocaleDateString('sv'); // YYYY-MM-DD, local
+const nightTitle = () => G.mode === 'daily' ? 'Daily maze' : G.n < 5 ? NIGHTS[G.n].name : `Overtime ${G.n - 4}`;
+
+let G = null, time = 0, fx = [], floats = [], base = null, held = [];
+
+/* ---------- flow ---------- */
+function start(mode, n) {
+  const seed = mode === 'daily' ? +today().replaceAll('-', '') : Math.floor(Math.random() * 2 ** 31);
+  G = newNight(n, seed, mode === 'daily' ? newBrain() : save.brain, mode === 'daily' ? 'kiko' : save.hero); // daily: same runner and a Feed with no memory, fair for everyone
+  Object.assign(G, { mode, look: NIGHTS[n % NIGHTS.length], ready: false, beat: 0, danger: 0, ending: 0, closeCall: false });
+  base = null; fx = []; floats = []; held = [];
+  show('game');
+  $('timer').textContent = '0s';
+  $('cardTitle').textContent = nightTitle();
+  $('cardText').textContent = mode === 'daily' ? 'Everyone gets this maze today, and everyone runs as Kiko. How fast can you get to bed?' : n < 5 ? G.look.text : 'You should be asleep. It gets faster every night.';
+  $('cardGo').textContent = matchMedia('(pointer:coarse)').matches ? 'Swipe or tap an arrow to run' : 'Press an arrow key to run';
+  $('card').className = '';
+  say(''); hud();
+}
+function steer(dir) {
+  if (!G || G.over) return;
+  if (!G.ready) { G.ready = true; $('card').className = 'gone'; }
+  press(G, dir);
+}
+function skill() {
+  if (!G?.ready) return;
+  const events = useSkill(G);
+  if (!events) return;
+  const [x, y] = place(G.m, G.me);
+  events.forEach(react);
+  if (G.pages.size || !events.length) say(heroOf(G.hero).use);
+  beep(880, .1); beep(1320, .18, .08); ring(x, y, '#7ad7f0', G.hero === 'kiko' ? 6 : 2);
+  hud();
+}
+const TELL = {
+  goal: (dir, s) => s.toward.includes(dir) ? 'You always take the shortest way.' : 'You keep avoiding the short way. A habit too.',
+  panic: dir => `When I am close, you run ${NAMES[dir]} here.`,
+  momentum: (dir, s) => `After ${NAMES[s.hist.at(-1)]}, you go ${NAMES[dir]}.`,
+  combo: dir => `I know this combo. It ends ${NAMES[dir]}.`,
+  routine: dir => `Same three turns, then ${NAMES[dir]}.`,
+  corner: dir => `You pick ${NAMES[dir]} at corners like this.`,
+};
+function react(e) {
+  const [x, y] = place(G.m, G.me);
+  if (e.type === 'trap') { save.traps = (save.traps || 0) + 1; say(save.traps < 4 ? 'It guessed your next turn and left a trap. Go another way!' : any(LINES.trap)); beep(1200, .05); beep(1500, .08, .06); }
+  if (e.type === 'dodge') { say(any(LINES.dodge)); float('Dodged!', x, y); beep(700, .06); beep(1050, .12, .06); ring(x, y, '#8fe3a4', 1.4); }
+  if (e.type === 'caughtTurn') {
+    say(G.brain.turns < 4 ? `It guessed you would go ${NAMES[e.trap.guess.dir]}.` : TELL[e.trap.guess.why](e.trap.guess.dir, e.trap.s));
+    float('Scrolling...', x, y); shake(); beep(220, .25, 0, 'sawtooth', .1); navigator.vibrate?.(120);
+  }
+  if (e.type === 'slipper') { fx.push({ x: e.from[0], y: e.from[1], x0: x, y0: y, slipper: true, t: 0 }); shake(); beep(500, .1, 0, 'square', .06); beep(160, .2, .12, 'square', .08); }
+  if (e.type === 'page') { float('Got it!', x, y); ring(x, y, '#ffc857', 2); beep(523, .08); beep(784, .14, .08); say(any(LINES.page)); }
+  if (e.type === 'open') {
+    float('Bed is ready. RUN!', x, y); say('Homework done. Get to bed!');
+    beep(523, .08); beep(784, .14, .08); beep(1047, .25, .18);
+    ring(G.bed % G.m.size, Math.floor(G.bed / G.m.size), '#ffc857', 5);
+  }
+  if (e.type === 'locked') say('Homework first. Then bed.');
+  if (e.type === 'caught') {
+    G.ending = 2.5; shake(); beep(180, .3, 0, 'sawtooth', .14); beep(90, .7, .2, 'sawtooth', .14); navigator.vibrate?.(300);
+    $('posts').innerHTML = [...POSTS].sort(() => Math.random() - .5).map((p, i) => `<article><b>@${USERS[i % USERS.length]}</b><div style="background:${COLORS[i % 5]}">${p}</div><span>♥ ${Math.floor(Math.random() * 900) + 10}K</span></article>`).join('');
+  }
+  if (e.type === 'bed') { G.ending = 1; [523, 659, 784, 1047].forEach((f, i) => beep(f, .25, i * .11)); for (let i = 0; i < 3; i++) ring(x, y, '#ffc857', 3 + i * 3); }
+  hud();
+}
+function finish() {
+  const won = G.over === 'bed', n = G.n, got = stars(G), t = G.time.toFixed(1);
+  const firstClear = !save.stars[n];
+  if (won && G.mode === 'week') save.stars[n] = Math.max(save.stars[n] || 0, got);
+  if (won && G.mode === 'overtime') save.overtime = Math.max(save.overtime, n - 4);
+  const old = save.daily?.day === today() ? save.daily.best : null;
+  if (won && G.mode === 'daily' && (old === null || G.time < old)) save.daily = { day: today(), best: G.time };
+  store(); show('over');
+  const joined = won && G.mode === 'week' && firstClear ? HEROES[n + 1] : null;
+  $('unlock').hidden = !joined;
+  if (joined) {
+    $('unlockName').textContent = `${joined.name} joins you!`;
+    $('unlockText').textContent = `${joined.skill}: ${joined.text}`;
+    $('unlockUse').textContent = `Run as ${joined.name}`; $('unlockUse').disabled = false;
+    $('unlockUse').onclick = () => { save.hero = joined.id; store(); $('unlockUse').textContent = 'Ready to run'; $('unlockUse').disabled = true; $('again').focus(); };
+  }
+  G.joined = joined;
+  const next = won && G.mode !== 'daily';
+  G.next = [next && n >= 4 ? 'overtime' : G.mode, next ? n + 1 : n];
+  $('overNight').textContent = nightTitle();
+  $('overTitle').textContent = any(LINES[won ? 'bed' : 'caught']);
+  $('overStars').textContent = '★'.repeat(got) + '☆'.repeat(3 - got);
+  $('overStars').hidden = !won;
+  const pages = G.pages.size;
+  $('overWhy').textContent = !won
+    ? `The ${G.by} got you ${pages ? `with ${pages} homework page${pages > 1 ? 's' : ''} to go` : `${G.left} step${G.left === 1 ? '' : 's'} from bed`}.`
+    : G.mode === 'daily' ? `${t} seconds. ${old === null ? 'First time today.' : G.time < old ? 'New best today!' : `${(G.time - old).toFixed(1)}s off your best.`}`
+    : got === 3 ? `Perfect night in ${t} seconds.`
+    : [G.hits ? 'Step in no traps for a star.' : '', G.time > G.par ? `Finish in ${G.par}s for a star. You took ${t}s.` : ''].filter(Boolean).join(' ');
+  $('read').innerHTML = G.turns
+    ? `The Feed guessed ${G.called} of your ${G.turns} turns<i style="--p:${Math.round(G.called / G.turns * 100)}%"></i>${habit()}`
+    : 'The Feed learns your turns as you run. Do not let it know you too well.';
+  $('again').textContent = !won ? 'One more try' : G.mode === 'daily' ? 'Beat that time' : n === 4 ? 'You beat the week. Overtime?' : n > 4 ? 'One more night' : `On to ${NIGHTS[n + 1].name}`;
+  $('again').focus();
+}
+function habit() {
+  const { greed, rows, turns } = G.brain;
+  if (turns < 6) return 'It is still getting to know you.';
+  const g = greed[0] / greed[1];
+  if (g > .75) return `It knows you take the shortest way ${Math.round(g * 100)}% of the time. Try the long way round.`;
+  const sum = r => r.reduce((a, b) => a + b);
+  const [key, row] = Object.entries(rows).filter(([k, r]) => k[0] === 'm' && sum(r) >= 4)
+    .sort(([, a], [, b]) => Math.max(...b) / sum(b) - Math.max(...a) / sum(a))[0] ?? [];
+  return key ? `It knows that after turning ${NAMES[key[1]]}, you often go ${NAMES[row.indexOf(Math.max(...row))]}.` : 'You are hard to read. It hates that.';
+}
+function show(id) {
+  for (const s of ['title', 'menu', 'game', 'over']) $(s).hidden = s !== id;
+  $('scroll').hidden = true;
+  if (id === 'menu') menu();
+  scrollTo(0, 0);
+}
+function menu() {
+  const open = Math.min(5, save.stars.filter(Boolean).length), n = Math.min(4, open);
+  $('play').textContent = open === 5 ? 'Replay Friday' : `Play ${NIGHTS[n].name}`;
+  $('play').onclick = () => start('week', n);
+  $('nights').innerHTML = '';
+  $('heroes').innerHTML = '';
+  HEROES.forEach((h, i) => {
+    const b = document.createElement('button'), locked = i > 0 && !save.stars[i - 1];
+    b.innerHTML = `<canvas></canvas>${locked ? '?' : h.name}`;
+    b.setAttribute('aria-pressed', h.id === save.hero);
+    b.setAttribute('aria-label', locked ? `Locked runner. Clear ${NIGHTS[i - 1].name} to unlock` : `${h.name}, ${h.skill}`);
+    b.onclick = () => {
+      if (locked) { $('heroText').innerHTML = `<b>Locked.</b> Clear ${NIGHTS[i - 1].name} to meet this runner.`; return; }
+      save.hero = h.id; store(); beep(600 + i * 60, .1); describe();
+      for (const o of $('heroes').children) o.setAttribute('aria-pressed', o === b);
+    };
+    $('heroes').append(b);
+  });
+  describe();
+  NIGHTS.forEach((night, i) => {
+    const b = document.createElement('button'), s = save.stars[i] || 0;
+    b.innerHTML = `${night.name.slice(0, 3)}<span>${'★'.repeat(s)}${'☆'.repeat(3 - s)}</span>`;
+    b.disabled = i > open;
+    b.setAttribute('aria-label', `${night.name}, ${i > open ? 'locked' : s + ' of 3 stars'}`);
+    b.onclick = () => start('week', i);
+    $('nights').append(b);
+  });
+  $('overtime').disabled = open < 5;
+  $('overtimeInfo').textContent = open < 5 ? 'Beat Friday first' : `Best: night ${save.overtime}`;
+  $('dailyInfo').textContent = save.daily?.day === today() ? `Best: ${save.daily.best.toFixed(1)}s` : 'New every day';
+}
+function describe() { const h = heroOf(save.hero); $('heroText').innerHTML = `<b>${h.skill}.</b> ${h.text}`; }
+function say(text) { $('say').textContent = text; }
+function hud() {
+  const total = G.rules.pages;
+  $('nightName').textContent = nightTitle();
+  $('objective').textContent = G.pages.size ? `Homework ${total - G.pages.size}/${total}` : 'Get to bed!';
+  $('objective').className = G.pages.size ? '' : 'go';
+  const { skill } = heroOf(G.hero);
+  $('skill').disabled = !G.charges;
+  $('skill').textContent = G.charges ? `${skill} x${G.charges}` : `${skill} used`;
+}
+function shake() { const s = $('stage'); s.classList.remove('shake'); void s.offsetWidth; s.classList.add('shake'); }
+let audio;
+function beep(freq, length, delay = 0, type = 'sine', volume = .1) {
+  if (save.muted || !window.AudioContext) return;
+  audio ??= new AudioContext();
+  const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + delay;
+  o.type = type; o.frequency.value = freq;
+  g.gain.setValueAtTime(volume, t); g.gain.exponentialRampToValueAtTime(.001, t + length);
+  o.connect(g).connect(audio.destination); o.start(t); o.stop(t + length);
+}
+
+/* ---------- drawing (every sprite is drawn in a 64x64 square) ---------- */
+function prepare(canvas, w, h) {
+  const scale = canvas.clientWidth / w * devicePixelRatio, pw = Math.round(w * scale), ph = Math.round(h * scale);
+  if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
+  const c = canvas.getContext('2d');
+  c.setTransform(scale, 0, 0, scale, 0, 0); c.clearRect(0, 0, w, h);
+  return c;
+}
+function box(c, color, x, y, w, h, r = 6) { c.fillStyle = color; c.beginPath(); c.roundRect(x, y, w, h, r); c.fill(); }
+function dot(c, color, x, y, r) { c.fillStyle = color; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); }
+const PROPS = {
+  bed: c => { box(c, '#6b4a3a', 6, 4, 52, 56); box(c, '#5b74c9', 9, 20, 46, 37); box(c, '#fff3e0', 14, 8, 36, 14); box(c, '#7f96e0', 9, 20, 46, 8, 3); },
+  desk: c => { box(c, '#8a5f42', 4, 12, 56, 42); box(c, '#a37452', 4, 12, 56, 34); box(c, '#222a4d', 17, 16, 30, 20, 3); box(c, '#7ad7f0', 20, 19, 24, 14, 2); },
+  plant: c => { for (let i = 0; i < 7; i++) { c.save(); c.translate(32, 32); c.rotate(i * .9); c.fillStyle = i % 2 ? '#4fa56b' : '#3b8757'; c.beginPath(); c.ellipse(0, -15, 7, 14, 0, 0, 7); c.fill(); c.restore(); } dot(c, '#c9774a', 32, 32, 8); },
+  shelf: c => { box(c, '#5d3f31', 4, 8, 56, 48); ['#ff7a9c', '#ffc857', '#7ad7f0', '#8fe3a4', '#b79cff', '#ffa45c'].forEach((k, i) => { box(c, k, 9 + i * 8, 12, 6, 17, 1); box(c, k, 49 - i * 8, 35, 6, 17, 1); }); },
+  fridge: c => { box(c, '#b9cdd6', 8, 4, 48, 56); box(c, '#dbe8ee', 8, 4, 48, 20); box(c, '#7d939e', 46, 9, 4, 10, 2); box(c, '#7d939e', 46, 30, 4, 18, 2); },
+  stove: c => { box(c, '#56616b', 5, 5, 54, 54); for (const [x, y] of [[20, 20], [44, 20], [20, 44], [44, 44]]) { dot(c, '#2b333a', x, y, 10); dot(c, x + y === 40 ? '#ff7a4c' : '#46515a', x, y, 5); } },
+  heart: c => { box(c, '#ff3d6e', 5, 5, 54, 54, 14); c.fillStyle = '#fff3e0'; c.beginPath(); c.moveTo(32, 48); c.bezierCurveTo(8, 32, 16, 12, 32, 24); c.bezierCurveTo(48, 12, 56, 32, 32, 48); c.fill(); },
+  play: c => { box(c, '#7b4dff', 5, 5, 54, 54, 14); c.fillStyle = '#fff3e0'; c.beginPath(); c.moveTo(24, 18); c.lineTo(48, 32); c.lineTo(24, 46); c.fill(); },
+};
+function sprite(c, x, y, tile, draw, grow = 1) { // x, y in squares
+  const s = tile / 64 * grow;
+  c.save(); c.translate((x + .5) * tile, (y + .5) * tile); c.scale(s, s); c.translate(-32, -32); draw(c); c.restore();
+}
+function drawMaze(tile) { // walls never change, so draw them once per size
+  const { m, look } = G, px = $('board').width, b = document.createElement('canvas');
+  b.width = b.height = px;
+  const c = b.getContext('2d'); c.scale(px / SPAN, px / SPAN);
+  c.fillStyle = look.floor; c.fillRect(0, 0, SPAN, SPAN);
+  const each = f => m.open.forEach((open, i) => f(open, i % m.size, Math.floor(i / m.size), i));
+  each((open, x, y) => { if (open && (x + y) % 2) { c.fillStyle = '#ffffff08'; c.fillRect(x * tile, y * tile, tile, tile); } });
+  each((open, x, y) => { if (!open) { c.fillStyle = look.side; c.fillRect(x * tile - .5, y * tile, tile + 1, tile * 1.22); } });
+  each((open, x, y) => { if (!open) { c.fillStyle = look.wall; c.fillRect(x * tile - .5, y * tile - .5, tile + 1, tile + 1); } });
+  each((open, x, y, i) => { if (!open && (i * 7919 + m.size) % 5 < 2) sprite(c, x, y, tile, PROPS[look.props[(i * 31) % look.props.length]], .86); });
+  return b;
+}
+function eye(c, x, y, r, lx, ly, angry) {
+  if (!angry) { c.strokeStyle = '#14060c'; c.lineWidth = 4; c.lineCap = 'round'; c.beginPath(); c.arc(x, y - 4, r * .7, .5, 2.6); c.stroke(); return; } // asleep
+  dot(c, '#fff3e0', x, y, r); dot(c, '#14060c', x + lx * r * .4, y + ly * r * .4, r * .5); dot(c, '#fff', x + lx * r * .4 - 2, y + ly * r * .4 - 3, r * .15);
+  c.strokeStyle = '#14060c'; c.lineWidth = 4; c.lineCap = 'round'; c.beginPath();
+  c.moveTo(x - r, y - r * 1.1); c.lineTo(x - r * .1, y - r * .7); c.moveTo(x + r, y - r * 1.1); c.lineTo(x + r * .1, y - r * .7); c.stroke();
+}
+const drawPhone = (kind, lx, ly, asleep) => c => {
+  const phone = kind === 'phone', w = phone ? 34 : 52, h = phone ? 50 : 42, run = asleep ? 0 : Math.sin(time * 18) * 5;
+  if (!asleep) dot(c, phone ? '#ff3d6e33' : '#9d6bff40', 32, 32, 40 + Math.sin(time * 6) * 3);
+  box(c, '#14060c', 21, 52 + Math.max(0, run), 8, 10, 3); box(c, '#14060c', 35, 52 + Math.max(0, -run), 8, 10, 3);
+  const top = 30 - h / 2 - Math.abs(run) * .5;
+  box(c, '#14060c', 32 - w / 2 - 3, top - 3, w + 6, h + 6, 10); box(c, asleep ? '#7d86ad' : phone ? '#ff3d6e' : '#9d6bff', 32 - w / 2, top, w, h, 7);
+  eye(c, 32, top + h / 2 + 2, 12, lx, ly, !asleep);
+};
+// Runners: a big head on small feet. Faces lean the way they run and blink now and then.
+const line = (c, color, width, path) => { c.strokeStyle = color; c.lineWidth = width; c.lineCap = c.lineJoin = 'round'; c.stroke(new Path2D(path)); };
+const shape = (c, color, path) => { const p = new Path2D(path); c.lineWidth = 5; c.lineJoin = 'round'; c.strokeStyle = INK; c.stroke(p); c.fillStyle = color; c.fill(p); };
+const INK = '#14060c';
+function face(c, x, y, { gap = 8, size = 4.2, stuck, white }) {
+  const shut = time % 3.1 < .12;
+  for (const s of [-1, 1]) {
+    if (white) dot(c, '#fff', x + s * gap, y, size * 1.9);
+    if (stuck) line(c, INK, 2.5, `M${x + s * gap - 3} ${y - 3}l6 6m0 -6l-6 6`);          // dizzy
+    else if (shut) line(c, INK, 2.5, `M${x + s * gap - 3.5} ${y}h7`);
+    else { dot(c, INK, x + s * gap, y, size); dot(c, '#fff', x + s * gap - 1.2, y - 1.5, size * .36); }
+  }
+}
+const cheeks = (c, x, y, gap = 14) => { for (const s of [-1, 1]) dot(c, '#ff7a9c99', x + s * gap, y, 3.6); };
+const drawRunner = (id, dir, moving, stuck) => c => {
+  const dx = DX[dir] * 4, dy = DY[dir] * 3, run = moving ? Math.sin(time * (stuck ? 7 : 20)) : 0, x = 32 + dx, y = 27 + dy;
+  c.save(); c.fillStyle = '#0006'; c.beginPath(); c.ellipse(32, 58, 17, 5, 0, 0, 7); c.fill();
+  c.translate(0, -Math.abs(run) * 3 + (moving ? 0 : Math.sin(time * 3)));
+  const feet = color => { for (const s of [-1, 1]) { box(c, INK, 32 + s * 8 - 6, 50 + Math.max(0, s * run) * -6 + Math.abs(run) * 3, 12, 10, 5); box(c, color, 32 + s * 8 - 4, 51 + Math.max(0, s * run) * -6 + Math.abs(run) * 3, 8, 6, 3); } };
+  const smile = (w = 4) => line(c, INK, 2.4, stuck ? `M${x - w} ${y + 11}q${w} -4 ${w * 2} 0` : `M${x - w} ${y + 9}q${w} 5 ${w * 2} 0`);
+  if (id === 'kiko') {
+    feet('#fff3e0'); shape(c, '#e8644a', 'M18 52V40q14 -10 28 0V52z');
+    shape(c, '#e8644a', 'M32 4C10 4 6 22 10 34C14 46 50 46 54 34C58 22 54 4 32 4z');           // hood
+    c.fillStyle = '#ffd9b8'; c.beginPath(); c.ellipse(x, y + 2, 17, 14, 0, 0, 7); c.fill();
+    c.fillStyle = '#3a2620'; c.fill(new Path2D(`M${x - 17} ${y}q2 -15 17 -14q15 -1 17 14q-7 -7 -13 -6q2 3 0 4q-10 -5 -21 2z`));
+    face(c, x, y + 4, { stuck }); cheeks(c, x, y + 10, 12); smile(3);
+  } else if (id === 'mochi') {
+    line(c, INK, 11, `M46 48q16 -2 ${12 + run * 3} -18`); line(c, '#ffb35c', 6, `M46 48q16 -2 ${12 + run * 3} -18`);
+    feet('#fff3e0'); shape(c, '#ffb35c', 'M20 52V42q12 -8 24 0V52z');
+    shape(c, '#ffb35c', 'M10 4L24 10Q32 7 40 10L54 4L55 26C56 48 8 48 9 26z');                  // head and ears
+    c.fillStyle = '#ff7a9c'; c.fill(new Path2D('M13 9l7 4l-6 7zM51 9l-7 4l6 7z'));
+    line(c, '#e08a34', 3, 'M28 11v6M36 11v6'); dot(c, '#fff3e0', x - 4, y + 9, 6); dot(c, '#fff3e0', x + 4, y + 9, 6);
+    face(c, x, y + 1, { gap: 10, size: 4.8, stuck }); dot(c, '#ff5c7f', x, y + 5, 2.4);
+    line(c, INK, 2, `M${x} ${y + 7}q-1 4 -5 3M${x} ${y + 7}q1 4 5 3`); line(c, INK, 1.5, `M${x - 14} ${y + 7}l-8 -2M${x - 14} ${y + 10}l-8 2M${x + 14} ${y + 7}l8 -2M${x + 14} ${y + 10}l8 2`);
+  } else if (id === 'bolt') {
+    line(c, INK, 5, 'M32 8V-2'); dot(c, INK, 32, -4, 6); dot(c, time % 1 < .5 ? '#ffc857' : '#ff7a4c', 32, -4, 3.8);
+    feet('#c8d6e0'); box(c, INK, 18, 38, 28, 17, 6); box(c, '#3fb8a8', 21, 40, 22, 12, 4); dot(c, '#ffc857', 32, 46, 3);
+    box(c, INK, 3, 18, 10, 14, 4); box(c, INK, 51, 18, 10, 14, 4); box(c, INK, 7, 6, 50, 38, 12); box(c, '#5fdcc8', 10, 9, 44, 32, 9);
+    box(c, '#10252c', x - 18, y - 11, 36, 22, 7);
+    for (const s of [-1, 1]) { if (stuck) line(c, '#ff7a9c', 3, `M${x + s * 8 - 3} ${y - 5}l6 6m0 -6l-6 6`); else box(c, '#7ff5e4', x + s * 8 - 3, y - 7, 6, time % 3.1 < .12 ? 2 : 9, 3); }
+    line(c, stuck ? '#ff7a9c' : '#7ff5e4', 2.4, `M${x - 4} ${y + 6}${stuck ? 'l2.7 -2l2.7 2l2.7 -2' : 'q4 3 8 0'}`);
+  } else if (id === 'nana') {
+    feet('#ff7a9c'); shape(c, '#9d6bff', 'M16 53V42q16 -10 32 0V53z'); line(c, '#d9c4ff', 2.5, 'M32 40v12');
+    dot(c, INK, 32, 1, 11); dot(c, '#e4e2ee', 32, 1, 8.5);                                         // bun
+    shape(c, '#e4e2ee', 'M32 6C12 6 7 20 10 32C14 46 50 46 54 32C57 20 52 6 32 6z');
+    c.fillStyle = '#ffd9b8'; c.beginPath(); c.ellipse(x, y + 3, 17, 13, 0, 0, 7); c.fill();
+    c.fillStyle = '#e4e2ee'; c.fill(new Path2D(`M${x - 18} ${y + 1}q3 -14 18 -10q15 -4 18 10q-9 -7 -18 -6q-9 -1 -18 6z`));
+    for (const s of [-1, 1]) dot(c, '#ffffffaa', x + s * 8, y + 4, 7);
+    face(c, x, y + 4, { size: 3.4, stuck }); line(c, '#ff5c7f', 2.4, `M${x - 1.5} ${y + 4}h3`);
+    c.lineWidth = 2.4; c.strokeStyle = '#ff5c7f'; for (const s of [-1, 1]) { c.beginPath(); c.arc(x + s * 8, y + 4, 6.6, 0, 7); c.stroke(); }
+    line(c, INK, 2.4, stuck ? `M${x - 3} ${y + 14}q3 -3 6 0` : `M${x - 3} ${y + 12}q3 3 6 0`);
+  } else if (id === 'hoot') {
+    feet('#ffb35c'); shape(c, '#8a5a3c', 'M32 6C8 6 8 28 11 42C15 58 49 58 53 42C56 28 56 6 32 6z');
+    c.fillStyle = '#e8c79a'; c.beginPath(); c.ellipse(32, 44, 13, 9, 0, 0, 7); c.fill(); line(c, '#b98a5c', 2, 'M25 42q3 3 6 0M33 42q3 3 6 0M29 47q3 3 6 0');
+    const flap = moving ? run * 6 : 0; shape(c, '#6e452c', `M11 32q-8 ${8 - flap} -2 ${17 - flap}q6 -4 6 -12z`); shape(c, '#6e452c', `M53 32q8 ${8 - flap} 2 ${17 - flap}q-6 -4 -6 -12z`);
+    for (const s of [-1, 1]) { dot(c, '#e8c79a', x + s * 9, y, 11); }
+    face(c, x, y, { gap: 9, size: 5, white: true, stuck }); shape(c, '#ffc857', `M${x - 4} ${y + 6}h8l-4 7z`);
+    shape(c, '#5b74c9', 'M12 14Q22 -4 46 -4Q56 0 58 10Q48 4 50 14Q32 6 12 14z'); dot(c, INK, 58, 12, 6); dot(c, '#fff3e0', 58, 12, 4); // night cap
+  } else { // boo
+    const w = Math.sin(time * 6) * 2;
+    shape(c, '#f4f1ff', `M32 2C10 2 9 22 10 36L8 ${54 + w}q6 5 12 -1q6 6 12 0q6 6 12 0q6 6 12 1L54 36C55 22 54 2 32 2z`);
+    face(c, x, y, { gap: 9, size: 5, stuck }); cheeks(c, x, y + 8, 15);
+    c.fillStyle = INK; c.beginPath(); c.ellipse(x, y + 10, 4, stuck ? 2.5 : 5, 0, 0, 7); c.fill();
+    shape(c, '#f4f1ff', `M10 32q-9 ${-2 + w} -6 8q4 4 8 0z`); shape(c, '#f4f1ff', `M54 32q9 ${-2 - w} 6 8q-4 4 -8 0z`);
+  }
+  c.restore();
+  if (stuck) { const px = 32 + DX[dir] * 24, py = 40 + DY[dir] * 18; box(c, INK, px - 8, py - 12, 16, 24, 4); box(c, '#ff3d6e', px - 5, py - 9, 10, 18, 2); }
+};
+function portrait(canvas, id, locked) {
+  const c = prepare(canvas, 80, 80);
+  c.save(); c.translate(8, 12); drawRunner(id, 2, false, false)(c); c.restore();
+  if (locked) { c.globalCompositeOperation = 'source-atop'; c.fillStyle = '#38427a'; c.fillRect(0, 0, 80, 80); c.globalCompositeOperation = 'source-over'; }
+}
+const drawPage = c => {
+  c.translate(32, 32 + Math.sin(time * 4) * 3); c.rotate(-.1);
+  dot(c, '#ffc85740', 0, 0, 32); box(c, '#ffc857', -17, -20, 34, 40, 3);
+  c.fillStyle = '#8a5b00'; for (const [y, w] of [[-12, 24], [-4, 24], [4, 24], [12, 14]]) c.fillRect(-12, y, w, 3);
+};
+const drawTrap = t => c => {
+  const s = Math.max(.01, Math.min(1, (5 - t.left) * 7, t.left * 3));
+  c.translate(32, 32); c.scale(s, s); c.rotate(Math.sin(time * 14) * .09);
+  dot(c, '#ff3d6e33', 0, 0, 36); box(c, '#14060c', -29, -21, 58, 42, 11); box(c, '#ff3d6e', -26, -18, 52, 36, 9);
+  box(c, '#fff3e0', -19, -11, 16, 22, 4); box(c, '#fff3e0', 2, -10, 18, 5, 2); box(c, '#ffb3c6', 2, 1, 13, 5, 2); dot(c, '#ffc857', 25, -18, 9);
+  c.fillStyle = '#14060c'; c.fillRect(23.5, -23, 3, 6); c.fillRect(23.5, -15, 3, 2.5);
+};
+function ring(x, y, color, size) { fx.push({ x, y, color, size, t: 0 }); }
+function float(text, x, y) { floats.push({ text, x, y: y - floats.length * .7, t: 1.3 }); }
+
+function drawBoard() {
+  const c = prepare($('board'), SPAN, SPAN), { m } = G, tile = SPAN / m.size, [px, py] = place(m, G.me);
+  if (base?.width !== $('board').width) base = drawMaze(tile);
+  c.drawImage(base, 0, 0, SPAN, SPAN);
+  const at = i => [i % m.size, Math.floor(i / m.size)], ready = !G.pages.size, [bx, by] = at(G.bed);
+  if (ready) { c.globalAlpha = .4 + .3 * Math.sin(time * 6); dot(c, '#ffc857', (bx + .5) * tile, (by + .5) * tile, tile * .95); }
+  c.strokeStyle = '#ffc857'; c.lineWidth = 4; c.setLineDash(ready ? [] : [8, 6]); c.beginPath(); c.roundRect(bx * tile + 1, by * tile + 1, tile - 2, tile - 2, 8); c.stroke(); c.setLineDash([]);
+  c.globalAlpha = ready ? 1 : .75; sprite(c, bx, by, tile, PROPS.bed, .95); c.globalAlpha = 1;
+  for (const p of G.pages) sprite(c, ...at(p), tile, drawPage);
+  for (const t of G.traps) sprite(c, ...at(t.cell), tile, drawTrap(t));
+  if (G.slow > 0) { c.strokeStyle = '#ff3d6e'; c.lineWidth = 5; c.beginPath(); c.arc((px + .5) * tile, (py + .5) * tile, tile * .75, -1.57, -1.57 + 6.28 * G.slow / 1.4); c.stroke(); }
+  if (G.filter > 0) { c.strokeStyle = '#7ad7f0'; c.lineWidth = 4; c.globalAlpha = Math.min(1, G.filter); c.beginPath(); c.arc((px + .5) * tile, (py + .5) * tile, tile * .8, 0, 7); c.stroke(); c.globalAlpha = 1; }
+  const runner = drawRunner(G.hero, G.facing ?? 2, G.me.dir !== null, G.slow > 0);
+  if (G.fast > 0 && G.me.dir !== null) for (const k of [.9, .45]) { c.globalAlpha = .5 - k * .35; sprite(c, px - DX[G.me.dir] * k, py - DY[G.me.dir] * k, tile, runner, 1.25); }
+  c.globalAlpha = G.hidden > 0 ? .4 : 1;
+  sprite(c, px, py, tile, runner, 1.25); c.globalAlpha = 1;
+  if (G.rules.dark && !G.over) {
+    const X = (px + .5) * tile, Y = (py + .5) * tile, g = c.createRadialGradient(X, Y, tile * 1.8, X, Y, tile * 4.6);
+    g.addColorStop(0, '#050a1400'); g.addColorStop(1, '#050a14f0'); c.fillStyle = g; c.fillRect(0, 0, SPAN, SPAN);
+    // Goals still glimmer: the dark hides the walls, not the point of the game.
+    c.globalAlpha = .6; for (const i of goals(G)) { const [x, y] = at(i); dot(c, '#ffc857', (x + .5) * tile, (y + .5) * tile, tile * .16); } c.globalAlpha = 1;
+  }
+  for (const f of G.foes) { // drawn over the dark: screens glow
+    const [x, y] = place(m, f), len = Math.hypot(px - x, py - y) || 1;
+    sprite(c, x, y, tile, drawPhone(f.kind, (px - x) / len, (py - y) / len, (G.stun > 0 || f.nap > 0) && G.ready), 1.15);
+  }
+  for (const r of fx.filter(r => r.slipper)) { // Nana's aim is perfect
+    const k = Math.min(1, r.t * 2);
+    c.save(); c.translate((r.x0 + (r.x - r.x0) * k + .5) * tile, (r.y0 + (r.y - r.y0) * k + .5) * tile); c.rotate(r.t * 22); c.scale(tile / 64, tile / 64);
+    box(c, '#14060c', -21, -12, 42, 24, 12); box(c, '#ff7a9c', -18, -9, 36, 18, 9); box(c, '#fff3e0', -2, -9, 9, 18, 3); c.restore();
+  }
+  for (const r of fx.filter(r => !r.slipper)) { c.globalAlpha = 1 - r.t; c.strokeStyle = r.color; c.lineWidth = 8 * (1 - r.t) + 1; c.beginPath(); c.arc((r.x + .5) * tile, (r.y + .5) * tile, tile * (.4 + r.size * r.t), 0, 7); c.stroke(); }
+  c.globalAlpha = 1;
+  if (G.danger > 0) {
+    const g = c.createRadialGradient(SPAN / 2, SPAN / 2, SPAN * .35, SPAN / 2, SPAN / 2, SPAN * .72);
+    g.addColorStop(0, '#ff3d6e00'); g.addColorStop(1, `rgba(255,61,110,${.55 * G.danger})`); c.fillStyle = g; c.fillRect(0, 0, SPAN, SPAN);
+  }
+  c.font = '700 25px "Trebuchet MS",sans-serif'; c.textAlign = 'center'; c.lineWidth = 7; c.strokeStyle = '#0e1226'; c.lineJoin = 'round'; c.fillStyle = '#fff3e0';
+  for (const f of floats) {
+    const half = c.measureText(f.text).width / 2 + 8, x = Math.min(SPAN - half, Math.max(half, (f.x + .5) * tile)), y = Math.max(28, f.y * tile - 14 - (1.3 - f.t) * 26);
+    c.globalAlpha = Math.min(1, f.t * 2); c.strokeText(f.text, x, y); c.fillText(f.text, x, y);
+  }
+  c.globalAlpha = 1;
+}
+function drawStrip() { // the whole game in one picture
+  const c = prepare($('hero'), 420, 130), x = ((time * .9) % 7) - .6;
+  box(c, '#2b3160', 0, 30, 420, 80, 14);
+  sprite(c, 4.85, .5, 70, PROPS.bed);
+  if (x < 2.6) sprite(c, 2.7, .5, 70, drawPage, .8);
+  if (x < 4.8) sprite(c, x, .5, 70, drawRunner(save.hero, 1, true, false), 1.15);
+  sprite(c, Math.min(x - 1.5, 3.6), .45, 70, drawPhone('phone', 1, 0, x > 5.4), 1.15);
+}
+
+/* ---------- loop and input ---------- */
+let last = 0;
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now; time += dt; // rAF stops in hidden tabs, so the game pauses too
+  if (!$('title').hidden) drawStrip();
+  if (!$('menu').hidden) HEROES.forEach((h, i) => portrait($('heroes').children[i].firstChild, h.id, i > 0 && !save.stars[i - 1]));
+  if (G?.joined && !$('over').hidden) portrait($('unlockArt'), G.joined.id, false);
+  if (G && !$('game').hidden) { update(dt); if (!$('game').hidden) drawBoard(); }
+  requestAnimationFrame(frame);
+}
+function update(dt) {
+  fx = fx.filter(r => (r.t += dt * 1.8) < 1); floats = floats.filter(f => (f.t -= dt) > 0);
+  if (G.over) {
+    G.ending -= dt;
+    if (G.over === 'caught' && G.ending <= 2) {
+      $('scroll').hidden = false;
+      const m = Math.round(180 * Math.min(1, (2 - G.ending) / 1.7)); // midnight to 3 AM
+      $('scrollClock').textContent = `${Math.floor(m / 60) || 12}:${String(m % 60).padStart(2, '0')} AM`;
+    }
+    if (G.ending <= 0) finish();
+    return;
+  }
+  if (!G.ready) return;
+  if (held.length) press(G, held.at(-1));
+  tick(G, dt).forEach(react);
+  $('timer').textContent = `${Math.floor(G.time)}s`;
+  const gap = G.stun > 0 || G.hidden > 0 ? 9 : Math.min(...G.foes.map(f => f.gap));
+  G.danger = Math.max(0, Math.min(1, (4 - gap) / 3));
+  if (G.danger > 0 && (G.beat -= dt) <= 0) { G.beat = .75 - .45 * G.danger; beep(62, .12, 0, 'sine', .12 + .2 * G.danger); }
+  if (gap < 1.15) G.closeCall = true;
+  else if (G.closeCall && gap > 2.2) { G.closeCall = false; if (G.stun <= 0) float('Close call!', ...place(G.m, G.me)); }
+}
+
+$('daily').onclick = () => start('daily', 2);
+$('overtime').onclick = () => start('overtime', 5);
+$('again').onclick = () => start(...G.next);
+$('home').onclick = $('quit').onclick = () => { G = null; show('menu'); };
+$('skill').onclick = () => { skill(); $('skill').blur(); };
+$('start').onclick = () => { show('menu'); $('play').focus(); };
+$('back').onclick = () => show('title');
+$('forget').onclick = () => { if (confirm('Erase everything the Feed learned about you? Your stars stay.')) { save.brain = newBrain(); store(); } };
+const muteText = () => $('mute').textContent = save.muted ? 'Sound off' : 'Sound on';
+$('mute').onclick = () => { save.muted = !save.muted; store(); muteText(); $('mute').blur(); };
+$('share').onclick = async () => {
+  const link = location.protocol.startsWith('http') ? `\n${location.href}` : '';
+  const result = G.over === 'bed' ? `in bed after ${G.time.toFixed(1)}s ${'⭐'.repeat(stars(G))}` : `my ${G.by} caught me`;
+  try { await navigator.clipboard.writeText(`One More Scroll, ${nightTitle()}: ${result}\nThe Feed guessed ${G.called} of my ${G.turns} turns.${link}`); $('share').textContent = 'Copied'; }
+  catch { $('share').textContent = 'Could not copy'; }
+  setTimeout(() => $('share').textContent = 'Copy result', 1500);
+};
+const KEYS = { arrowup: 0, w: 0, arrowright: 1, d: 1, arrowdown: 2, s: 2, arrowleft: 3, a: 3 };
+addEventListener('keydown', e => {
+  if ($('game').hidden || e.ctrlKey || e.metaKey || e.altKey) return;
+  const dir = KEYS[e.key.toLowerCase()];
+  if (dir !== undefined) { e.preventDefault(); if (!e.repeat) { held = [...held.filter(d => d !== dir), dir]; steer(dir); } }
+  else if (e.key === ' ' && document.activeElement.tagName !== 'BUTTON') { e.preventDefault(); if (!e.repeat) skill(); }
+});
+addEventListener('keyup', e => { const dir = KEYS[e.key.toLowerCase()]; held = held.filter(d => d !== dir); });
+addEventListener('blur', () => held = []);
+document.querySelectorAll('[data-dir]').forEach(b => b.onpointerdown = () => steer(+b.dataset.dir));
+let touch = null;
+$('stage').onpointerdown = e => { touch = [e.clientX, e.clientY]; $('stage').setPointerCapture(e.pointerId); };
+$('stage').onpointermove = e => { // turn as soon as the finger has moved far enough; one drag can hold several turns
+  if (!touch) return;
+  const dx = e.clientX - touch[0], dy = e.clientY - touch[1];
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 22) return;
+  steer(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : (dy > 0 ? 2 : 0)); touch = [e.clientX, e.clientY];
+};
+$('stage').onpointerup = $('stage').onpointercancel = () => touch = null;
+muteText();
+show('title');
+$('start').focus();
+requestAnimationFrame(frame);

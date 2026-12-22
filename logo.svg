@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 640 330" role="img" aria-label="One More Scroll">
+  <defs>
+    <g id="top" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M130 100V36L172 100V36"/>
+      <path d="M246 36H208V100H246M208 68H238"/>
+      <path d="M296 100V36L324 76L352 36V100"/>
+      <path d="M472 100V36H492A19 19 0 0 1 492 74H472M490 74L512 100"/>
+      <path d="M586 36H548V100H586M548 68H578"/>
+    </g>
+    <g id="low" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M104 182C94 160 48 160 48 192C48 224 106 212 106 246C106 280 54 280 44 254"/>
+      <path d="M206 184C186 158 146 172 146 220C146 268 186 282 206 256"/>
+      <path d="M250 272V168H280A29 29 0 0 1 280 226H250M278 226L310 272"/>
+      <path d="M476 168V272H520"/>
+      <path d="M560 168V272H604"/>
+    </g>
+  </defs>
+
+  <!-- shadow, outline, face -->
+  <g transform="translate(0 9)"><use xlink:href="#top" stroke="#070a1a" stroke-width="38"/><use xlink:href="#low" stroke="#070a1a" stroke-width="46"/></g>
+  <use xlink:href="#top" stroke="#14060c" stroke-width="36"/><use xlink:href="#low" stroke="#14060c" stroke-width="44"/>
+  <use xlink:href="#top" stroke="#fff3e0" stroke-width="22"/><use xlink:href="#low" stroke="#ffc857" stroke-width="28"/>
+
+  <!-- ONE: a wide awake eye -->
+  <circle cx="68" cy="68" r="45" fill="#14060c"/><circle cx="68" cy="68" r="38" fill="#fff3e0"/>
+  <circle cx="76" cy="74" r="19" fill="#ff3d6e"/><circle cx="78" cy="76" r="10" fill="#14060c"/><circle cx="70" cy="67" r="5" fill="#fff"/>
+
+  <!-- MORE: the moon, asleep -->
+  <circle cx="414" cy="68" r="43" fill="#14060c"/><circle cx="414" cy="68" r="36" fill="#7ad7f0"/>
+  <circle cx="398" cy="50" r="6" fill="#58b8d6"/><circle cx="433" cy="88" r="7" fill="#58b8d6"/>
+  <path d="M394 68q7 8 14 0M422 68q7 8 14 0" fill="none" stroke="#14060c" stroke-width="5" stroke-linecap="round"/>
+  <ellipse cx="415" cy="84" rx="5" ry="4" fill="#14060c"/>
+
+  <!-- SCROLL: the O is the phone that chases you -->
+  <path d="M374 284v22M410 284v22" stroke="#14060c" stroke-width="15" stroke-linecap="round"/>
+  <path d="M340 214l-22 -16M444 214l22 -16" stroke="#14060c" stroke-width="13" stroke-linecap="round"/>
+  <rect x="338" y="146" width="108" height="146" rx="26" fill="#14060c"/><rect x="347" y="155" width="90" height="128" rx="18" fill="#ff3d6e"/>
+  <rect x="378" y="162" width="28" height="7" rx="3.5" fill="#b81645"/>
+  <circle cx="392" cy="218" r="32" fill="#fff3e0"/><circle cx="384" cy="222" r="16" fill="#14060c"/><circle cx="378" cy="215" r="5" fill="#fff"/>
+  <path d="M358 180l28 14M426 180l-28 14" stroke="#14060c" stroke-width="9" stroke-linecap="round"/>
+  <path d="M376 262q16 12 32 0" fill="none" stroke="#14060c" stroke-width="7" stroke-linecap="round"/>
+</svg>
