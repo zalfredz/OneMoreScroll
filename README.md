@@ -1,7 +1,7 @@
-# OneMore
+# One More Scroll
 
 I open my phone for one thing and lose the night, because the feed predicts me better than I do.
-In OneMore my phone chases me through a maze and an AI learns which way I turn, so the only way to finish my homework and get to bed is to stop running on autopilot.
+In One More Scroll my phone chases me through a maze and an AI learns which way I turn, so the only way to finish my homework and get to bed is to stop running on autopilot.
 
 ## Play
 

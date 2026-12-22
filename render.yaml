@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: onemore
+    name: onemorescroll
     runtime: node
     plan: free
     region: singapore
