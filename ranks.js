@@ -49,7 +49,6 @@ NIGHTS.forEach(({name}, n) => {
   $('tracks').append(button);
 });
 $('toRanks').onclick = () => openRanks(track);
-$('rankBack').onclick = () => show('menu');
 $('race').onclick = () => {
   const name = $('alias').value.trim();
   if (!/^[\p{L}\p{N} _.-]{1,16}$/u.test(name)) {

@@ -252,3 +252,33 @@ button.quiet{background:transparent;box-shadow:none;color:#bfd0ed}
 #alias{font:inherit;color:#fff;padding:8px;border-radius:10px;text-align:center;background:#0a1433;border:2px solid #415f97}
 #postTime{color:#79fce0;font-size:17px;border-color:#53c8c1}
 @media(max-width:380px){#ranks{padding:10px}#tracks button{padding:3px}}
+
+/* Back shares the audio row in menus and the scoreboard during play. */
+main>#audioControls:has(#back:not([hidden])){left:18px;align-items:center;pointer-events:none}
+main>#audioControls button{pointer-events:auto}
+main>#audioControls #back{margin-right:auto}
+#game header #back,#audioControls #back{
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;
+  min-height:42px;padding:5px 14px;flex:none;border:1px solid #76e5ff;
+  border-radius:14px;background:#0c2652;color:#e6fbff;font-size:15px;font-weight:700
+}
+#game header #back:hover,#audioControls #back:hover{border-color:white;background:#183f70}
+#back span{font-size:21px;line-height:1;color:#80eeff}
+@media(max-width:960px),(max-height:740px){
+  main>#audioControls:has(#back:not([hidden])){position:static;max-width:530px;margin:0 auto 10px}
+}
+@media(max-width:510px),(max-height:560px){
+  #game header{gap:5px;font-size:13px}
+  #game header #back{padding:4px 7px;font-size:13px;gap:2px}
+  #game header #back span{font-size:17px}
+  #game #objective{padding:4px 6px}
+  #game.flags header strong{white-space:nowrap}
+}
+@media(max-width:350px),(max-height:560px) and (orientation:landscape){
+  #game header{flex-wrap:wrap}
+  #game #objective{order:1;width:100%}
+}
+
+@media(pointer:coarse) and (max-width:350px) and (orientation:portrait){
+  #game{--side:min(94vw,calc(100dvh - 287px))}
+}

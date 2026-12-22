@@ -269,8 +269,14 @@ function show(id) {
   document.body.dataset.screen = id;
   if (id === 'title' || id === 'menu') dailyPreview();
   const controls = $('audioControls');
-  if (id === 'game') $('quit').before(controls);
-  else if (controls.parentElement !== document.querySelector('main')) document.querySelector('main').prepend(controls);
+  $('back').hidden = id === 'title';
+  if (id === 'game') {
+    $('nightName').before($('back'));
+    $('skill').after(controls);
+  } else {
+    controls.prepend($('back'));
+    document.querySelector('main').prepend(controls);
+  }
   if (id === 'menu') { B = null; menu(); }
   scrollTo(0, 0);
 }
@@ -808,13 +814,43 @@ function mood(P, dt, hunting) { // heartbeat, close calls, and a word when the w
   else if (P.closeCall && gap > 2.2) { P.closeCall = false; if (P.stun <= 0) float('Close call!', x, y); }
 }
 
-$('quickDaily').onclick = $('daily').onclick = () => start('daily', 2);
+let quickDaily = false;
+$('quickDaily').onclick = $('daily').onclick = e => {
+  quickDaily = e.currentTarget === $('quickDaily');
+  start('daily', 2);
+};
 $('overtime').onclick = () => start('overtime', 5);
 $('again').onclick = () => B ? battleAgain() : G.mode === 'trial' ? startTrial(G.n) : start(...G.next);
-$('home').onclick = $('quit').onclick = () => { if (B) return openLobby(); if (G?.mode === 'trial') return openRanks(G.n); G = null; show('menu'); };
+function leaveRun(returnToTitle = false) {
+  held = [];
+  touch = null;
+  if (B) return openLobby();
+  // Preserve a completed run even if Back is pressed during the final animation.
+  if (G?.over && !$('game').hidden) finish();
+  if (G?.mode === 'trial') return openRanks(G.n);
+  G = null;
+  show(returnToTitle ? 'title' : 'menu');
+}
+$('home').onclick = () => leaveRun();
 $('skill').onclick = () => { skill(); $('skill').blur(); };
 $('start').onclick = () => { show('menu'); $('play').focus(); };
-$('back').onclick = () => show('title');
+function goBack() {
+  switch (document.body.dataset.screen) {
+    case 'game':
+    case 'over':
+      return leaveRun(G?.mode === 'daily' && quickDaily);
+    case 'battle':
+      hangUp();
+      show('menu');
+      return;
+    case 'ranks':
+      show('menu');
+      return;
+    case 'menu':
+      show('title');
+  }
+}
+$('back').onclick = goBack;
 $('forget').onclick = () => { if (confirm('Erase everything the Feed learned about you? Your stars stay.')) { save.brain = newBrain(); store(); } };
 function muteText() {
   $('music').textContent = save.noMusic || save.muted ? '♫ Music off' : '♫ Music on';
@@ -842,7 +878,13 @@ const KEYS = { arrowup: 0, w: 0, arrowright: 1, d: 1, arrowdown: 2, s: 2, arrowl
 // On one keyboard, W A S D and Space are player one; arrows and Enter are player two.
 const hand = e => e.key.startsWith('Arrow') || e.key === 'Enter' ? 1 : 0;
 addEventListener('keydown', e => {
-  if ($('game').hidden || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+  if (e.key === 'Escape' && !$('back').hidden) {
+    e.preventDefault();
+    if (!e.repeat) goBack();
+    return;
+  }
+  if ($('game').hidden) return;
   const dir = KEYS[e.key.toLowerCase()], who = B?.local ? hand(e) : B?.me;
   if (dir !== undefined) {
     e.preventDefault();

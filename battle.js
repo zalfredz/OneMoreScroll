@@ -218,7 +218,6 @@ $('copyLink').onclick = async () => {
   try { await navigator.clipboard.writeText(text); $('copyLink').textContent = 'Copied'; } catch { $('copyLink').textContent = 'Could not copy'; }
   setTimeout(() => $('copyLink').textContent = 'Copy invite', 1500);
 };
-$('leaveLobby').onclick = () => { hangUp(); show('menu'); };
 function followInvite() { // opened from an invite link
   if (!/^#[A-Za-z0-9]{5}$/.test(location.hash) || B) return;
   const code = location.hash.slice(1).toUpperCase();
