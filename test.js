@@ -1,6 +1,6 @@
 // node test.js
 const assert = require('assert');
-const { seeded, step, exits, back, distances, makeMaze, newBrain, nightRules, rematchFork, newNight, tick, press, useSkill, SKILLS, stars, goals, newBattle, tickBattle, send, prey, winner } = require('./core.js');
+const { seeded, step, exits, back, distances, makeMaze, newBrain, nightRules, rematchFork, newNight, tick, press, useSkill, SKILLS, UNLOCK_AT, RIDDLES, stars, goals, newBattle, tickBattle, send, prey, winner } = require('./core.js');
 
 for (let seed = 0; seed < 300; seed++) for (const [size, deep] of [[15, 19], [19, 29], [21, 39]]) {
   const m = makeMaze(size, deep, seeded(seed)), dist = distances(m, [size + 1]);
@@ -198,5 +198,32 @@ for (let seed=0; seed<8; seed++) {
     layouts.add([...again.pages].join());
   }
   assert(layouts.size > 15, 'homework must move between rematches');
+}
+// Riddle progression invariant: every riddle level must strictly follow the level that unlocks its runner,
+// block any wrong runner at the bed, and be cleanly solvable by the right runner.
+for (const [levelStr, requiredHero] of Object.entries(RIDDLES)) {
+  const level = Number(levelStr);
+  assert(UNLOCK_AT[requiredHero] <= level, `Logical fallacy: level ${level + 1} needs ${requiredHero} unlocked at ${UNLOCK_AT[requiredHero]}`);
+  // Wrong runner is blocked at the bed even with 0 pages left
+  const wrongHero = requiredHero === 'kiko' ? 'mochi' : 'kiko';
+  const blocked = newNight(level, 55, newBrain(), wrongHero, null, null, requiredHero);
+  blocked.pages.clear();
+  const entry = exits(blocked.m, blocked.bed)[0];
+  blocked.me = { cell: step(blocked.m, blocked.bed, entry), dir: back(entry), t: .95 };
+  const ev = tick(blocked, .05);
+  assert.equal(blocked.over, null, `wrong hero ${wrongHero} must not clear riddle level ${level + 1}`);
+  assert(ev.some(e => e.type === 'riddleBlocked' && !e.rightHero));
+  // Right runner solves the riddle with their skill and clears the bed
+  const solved = newNight(level, 55, newBrain(), requiredHero, null, null, requiredHero);
+  solved.pages.clear();
+  solved.me = { cell: solved.bed, dir: null, t: 0 };
+  const sEv = useSkill(solved);
+  assert(sEv && sEv.some(e => e.type === 'riddleSolved'));
+  if (!solved.over) {
+    const e2 = exits(solved.m, solved.bed)[0];
+    solved.me = { cell: step(solved.m, solved.bed, e2), dir: back(e2), t: .95 };
+    tick(solved, .05);
+  }
+  assert.equal(solved.over, 'bed', `right hero ${requiredHero} must solve riddle level ${level + 1}`);
 }
 console.log('ok');

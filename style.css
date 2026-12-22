@@ -39,6 +39,8 @@ button:disabled{opacity:.4;cursor:default}
 .big{font-size:21px;padding:14px 20px;width:100%}
 .quiet{background:none;border-color:transparent;color:var(--dim)}
 .row{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%}
+#overActions:has(#switchRunner[hidden]){grid-template-columns:1fr}
+#switchRunner{border-color:#6dffed;color:#8fffe6;font-weight:700}
 .row button{display:flex;flex-direction:column;align-items:center;justify-content:center}
 .row span{font-size:14px;color:var(--dim)}
 #nights{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;width:100%}

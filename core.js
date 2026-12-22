@@ -109,6 +109,10 @@ function learn(brain, s, dir) {
 /* ---------- a night ---------- */
 const RUN = 5; // your speed, squares per second
 const BATTLE = -1, RARE = .35; // a turn the Feed gave 35% or less is a rare one
+// Story runner unlocks (levels cleared required) and riddle levels requiring a specific runner.
+// Every riddle level strictly follows the level that unlocks its required runner.
+const UNLOCK_AT = { kiko: 0, mochi: 2, bolt: 4, nana: 7, hoot: 9, boo: 12 };
+const RIDDLES = { 4: 'bolt', 7: 'nana', 9: 'mochi', 10: 'hoot', 13: 'boo' };
 function nightRules(n) {
   if (n === BATTLE) return { size: 21, deep: 29, pages: 0, phone: 3.45, tablet: 0, ahead: 4, cool: 2, dark: false };
   if (n >= 5) {
@@ -138,7 +142,7 @@ function nightRules(n) {
     dark: n === 3,
   };
 }
-function newNight(n, seed, brain, hero = 'kiko', custom = null, shuffle = null) { // shuffle: same maze, homework somewhere new
+function newNight(n, seed, brain, hero = 'kiko', custom = null, shuffle = null, riddleHero = null) { // shuffle: same maze, homework somewhere new
   const rules = nightRules(n);
   if (custom) {
     rules.catchers = custom.catchers;
@@ -159,9 +163,11 @@ function newNight(n, seed, brain, hero = 'kiko', custom = null, shuffle = null) 
   for (const left = new Set(pages); left.size;) { const d = distances(m, [at]); at = [...left].sort((a, b) => d[a] - d[b])[0]; route += d[at]; left.delete(at); }
   route += distances(m, [at])[bed];
   const near = [...cells].sort((a, b) => away[a] - away[b]), lurk = squares => near.find(c => away[c] >= squares);
+  const startCharges = riddleHero === 'boo' && hero === 'boo' ? 2 : (hero === 'boo' || hero === 'nana' || n < 2 ? 1 : n < 4 ? 2 : 3);
   const G = {
     n, rules, m, brain, hero, pages, bed, me: { cell: start, dir: null, t: 0 }, want: null, wantAge: 0, hist: [], traps: [], forecast: null,
-    foes: [{ kind: 'phone', cell: lurk(14), dir: null, t: 0 }], time: 0, nextWave: 7, sinceTrap: rules.cool - .5, echo: null, echoes: 0, sinceFlip: 1, slow: 0, stun: 1.5, charges: hero === 'boo' || hero === 'nana' || n < 2 ? 1 : n < 4 ? 2 : 3, fast: 0, boost: 0, hidden: 0, filter: 0,
+    foes: [{ kind: 'phone', cell: lurk(14), dir: null, t: 0 }], time: 0, nextWave: 7, sinceTrap: rules.cool - .5, echo: null, echoes: 0, sinceFlip: 1, slow: 0, stun: 1.5, charges: startCharges, fast: 0, boost: 0, hidden: 0, filter: 0,
+    riddle: riddleHero ? { hero: riddleHero, solved: false } : null,
     turns: 0, called: 0, hits: 0, trail: [], choices: [], memory: null, brokeLoop: false, rarest: 1, par: Math.ceil(route / RUN * 2.5), over: null,
   };
   if (rules.catchers > 1) {
@@ -245,8 +251,9 @@ function splitEcho(G, forecast, events) {
   G.echo = { route, age: 0, cell: route[0], dir: forecast.guess.dir, t: 0 };
   G.echoes++;
   G.traps = G.traps.filter(t => t !== forecast.trap);
-  if (forecast.memory) { G.charges++; G.brokeLoop = true; }
-  events.push({ type: 'echo', bonus: forecast.memory });
+  const riddleRecharge = G.riddle && !G.riddle.solved && G.hero === G.riddle.hero && G.charges === 0;
+  if (forecast.memory || riddleRecharge) { G.charges++; if (forecast.memory) G.brokeLoop = true; }
+  events.push({ type: 'echo', bonus: forecast.memory || riddleRecharge });
 }
 function advanceEcho(G, dt) {
   const e = G.echo;
@@ -294,7 +301,18 @@ function arrive(G, events) {
   const trap = G.traps.find(t => t.cell === me.cell);
   if (trap) G.traps = G.traps.filter(t => t !== trap);
   if (trap && !trap.warning && G.fast <= 0) { G.slow = 1.4; G.hits++; events.push({ type: 'caughtTurn', trap }); }
-  if (!G.flags && me.cell === G.bed) { if (!G.pages.size) { G.over = 'bed'; events.push({ type: 'bed' }); } else events.push({ type: 'locked' }); }
+  if (!G.flags && me.cell === G.bed) {
+    if (G.pages.size) events.push({ type: 'locked' });
+    else if (G.riddle && !G.riddle.solved) {
+      if ((G.riddle.hero === 'mochi' && G.fast > 0) || (G.riddle.hero === 'boo' && G.hidden > 0)) {
+        G.riddle.solved = true;
+        events.push({ type: 'riddleSolved', hero: G.riddle.hero });
+        G.over = 'bed'; events.push({ type: 'bed' });
+      } else {
+        events.push({ type: 'riddleBlocked', hero: G.riddle.hero, rightHero: G.hero === G.riddle.hero });
+      }
+    } else { G.over = 'bed'; events.push({ type: 'bed' }); }
+  }
 }
 function movePlayer(G, dt, events) {
   const { m, me } = G;
@@ -566,16 +584,48 @@ function clearAlerts(G) {
 }
 const SKILLS = {
   kiko(G) { G.stun = 3; clearAlerts(G); return []; },     // Do Not Disturb: every screen sleeps
-  mochi(G) { G.fast = 2.5; G.slow = 0; return []; },                       // Zoomies: faster, and traps do nothing
-  boo(G) { G.hidden = 3; G.lastSeen = G.me.cell; return []; },             // Boo: they search where you were
-  bolt(G) { G.filter = 9; clearAlerts(G); G.slow = 0; return []; }, // Spam filter: no traps
+  mochi(G) {
+    G.fast = 2.5; G.slow = 0;
+    const events = [];
+    if (G.riddle?.hero === 'mochi' && !G.riddle.solved && !G.pages.size && G.me.cell === G.bed) {
+      G.riddle.solved = true; events.push({ type: 'riddleSolved', hero: 'mochi' });
+      G.over = 'bed'; events.push({ type: 'bed' });
+    }
+    return events;
+  },
+  boo(G) {
+    G.hidden = 3; G.lastSeen = G.me.cell;
+    const events = [];
+    if (G.riddle?.hero === 'boo' && !G.riddle.solved && !G.pages.size && G.me.cell === G.bed) {
+      G.riddle.solved = true; events.push({ type: 'riddleSolved', hero: 'boo' });
+      G.over = 'bed'; events.push({ type: 'bed' });
+    }
+    return events;
+  },
+  bolt(G) {
+    G.filter = 9; clearAlerts(G); G.slow = 0;
+    const events = [];
+    if (G.riddle?.hero === 'bolt' && !G.riddle.solved) {
+      G.riddle.solved = true; events.push({ type: 'riddleSolved', hero: 'bolt' });
+      if (!G.pages.size && G.me.cell === G.bed) { G.over = 'bed'; events.push({ type: 'bed' }); }
+    }
+    return events;
+  },
   nana(G) {                                                                // Slipper: the closest screen flies home
     const foe = [...G.foes].sort((a, b) => (a.gap ?? Infinity) - (b.gap ?? Infinity))[0], from = place(G.m, foe);
     Object.assign(foe, { cell: foe.home, dir: null, t: 0, nap: 2 });
-    return [{ type: 'slipper', from }];
+    const events = [{ type: 'slipper', from }];
+    if (G.riddle?.hero === 'nana' && !G.riddle.solved) {
+      G.riddle.solved = true; events.push({ type: 'riddleSolved', hero: 'nana' });
+      if (!G.pages.size && G.me.cell === G.bed) { G.over = 'bed'; events.push({ type: 'bed' }); }
+    }
+    return events;
   },
   hoot(G) {                                                                // Blink: five squares ahead, over anything
     const { m, me } = G, events = [];
+    if (G.riddle?.hero === 'hoot' && !G.riddle.solved) {
+      G.riddle.solved = true; events.push({ type: 'riddleSolved', hero: 'hoot' });
+    }
     let dir = me.dir ?? G.facing ?? exits(m, me.cell)[0], cell = me.cell;
     for (let i = 0; i < 5; i++) {
       const ways = exits(m, cell).filter(d => d !== back(dir));
@@ -596,4 +646,4 @@ function useSkill(G) {
 }
 const stars = G => G.over === 'bed' ? 1 + (G.hits === 0) + (G.time <= G.par) : 0;
 
-if (typeof module !== 'undefined') module.exports = { NAMES, seeded, step, exits, back, distances, makeMaze, newBrain, predict, learn, nightRules, rematchFork, newNight, tick, press, useSkill, SKILLS, stars, goals, place, newBattle, tickBattle, send, prey, winner };
+if (typeof module !== 'undefined') module.exports = { NAMES, seeded, step, exits, back, distances, makeMaze, newBrain, predict, learn, nightRules, rematchFork, newNight, tick, press, useSkill, SKILLS, UNLOCK_AT, RIDDLES, stars, goals, place, newBattle, tickBattle, send, prey, winner };

@@ -4,22 +4,59 @@ const any = list => list[Math.floor(Math.random() * list.length)];
 
 const REGIONS = ['Sunlit Reef', 'Sunken City', 'The Abyss'];
 const NIGHTS = [
-  ['First Ping', 'One video before bed. Now my room is underwater and my phone is alive.', 'I put it face down. It buzzed through the pillow.'],
+  ['Tutorial', 'Grab 2 gold pages, dodge pink AI alerts to send an echo, then reach bed.', 'You fooled the AI and made it to bed!'],
   ['Group Chat', 'The class chat found me. Amber alerts turn red in a second.', 'I muted the chat. A bigger screen lit up.'],
   ['Double Vision', 'My tablet synced with my phone. Now it cuts me off.', 'I pulled both plugs. For a second, silence.'],
   ['Blackout', 'Lights out. Follow the gold glints through the dark.', 'A blue glow leaked under the door.'],
-  ['Undertow', 'The Feed knows my shortcuts. I’ll send an echo down one.', 'I left my phone outside. My wrist started buzzing.'],
+  ['Undertow', 'The Feed welded the bed shut with spam.', 'I left my phone outside. My wrist started buzzing.'],
   ['Wrist Alarm', 'My watch patrols the ruins. Get too close and it gives chase.', 'A message flashed across the glass. “Still up?”'],
   ['Read Receipts', 'I opened the message. Now every screen knows where I am.', 'I switched off read receipts.'],
-  ['Ghost Signal', 'The streetlights died. The watches still see me.', 'A row of windows lit up ahead.'],
+  ['Ghost Signal', 'A stubborn screen is hogging my pillow in the dark.', 'A row of windows lit up ahead.'],
   ['Infinite Feed', 'One swipe and my notes scattered across the city.', 'I found the last page under a ticking clock.'],
-  ['Rush Hour', 'Another watch joined the patrol. I need a gap between them.', 'The city fell away. Below me, a sea of screens.'],
-  ['Freefall', 'My phone keeps dropping reminders into the trench.', 'I turned off the reminders. Autoplay stayed on.'],
+  ['Rush Hour', 'A sticky scroll trap surrounds the bed.', 'The city fell away. Below me, a sea of screens.'],
+  ['Freefall', 'A glowing barrier seals the bed at the bottom.', 'I turned off the reminders. Autoplay stayed on.'],
   ['Afterglow', 'The next clip starts in the dark. Follow the gold.', 'I found the autoplay switch.'],
   ['Low Battery', 'One percent left. The Feed is speeding up.', 'The screen went black. My watch took over.'],
-  ['Last Call', 'Three watches are circling. I can draw one away and double back.', 'I set the alarm and took off my watch.'],
+  ['Last Call', 'A motion scanner watches the bed. It locks if it sees me.', 'I set the alarm and took off my watch.'],
   ['Lights Out', 'One last dive. Finish the work and leave every screen outside.', 'The phone stayed in the hall. I slept through the night.']
 ].map(([name,text,end]) => ({name,text,end}));
+const RIDDLE_CLUES = {
+  bolt: {
+    name: 'Spam Seal',
+    intro: 'Spam alerts welded your bed shut. Think a robot with a filter could clean it up?',
+    wrong: 'Too much spam on the bed... maybe a robot with a filter can clean it up?',
+    right: 'Hit Space to run Spam Filter and wipe the bed seal!',
+    solved: 'Spam seal wiped! Get to bed!',
+  },
+  nana: {
+    name: 'Bed-Hog Screen',
+    intro: 'A screen is refusing to leave your pillow. Wonder whose slipper could send it flying?',
+    wrong: 'Someone won’t get off the bed... maybe grandma’s slipper can send it flying?',
+    right: 'Hit Space for Flying Slipper to knock it off the bed!',
+    solved: 'Direct hit! The bed is yours!',
+  },
+  mochi: {
+    name: 'Sticky Scroll Moat',
+    intro: 'Sticky scroll glue surrounds your bed. Slow feet won’t make it through...',
+    wrong: 'Too sticky to walk in... maybe a fast cat with zoomies can dash right through?',
+    right: 'Hit Space for Zoomies to blast straight into bed!',
+    solved: 'Zoomed right through the scroll trap!',
+  },
+  hoot: {
+    name: 'Locked Barrier',
+    intro: 'I sealed the bed behind a barrier. Walking in won’t work this time...',
+    wrong: 'No walking through that barrier... maybe you should use the bird?',
+    right: 'Hit Space to Blink right past the barrier!',
+    solved: 'Flew right over the barrier! Hop into bed!',
+  },
+  boo: {
+    name: 'Motion Scanner',
+    intro: 'My eye scanner locks the bed the instant it sees you...',
+    wrong: 'The scanner locks whenever it sees you... maybe try someone invisible?',
+    right: 'Hit Space to Vanish past the scanner into bed!',
+    solved: 'Wait—where did you go?! Scanner bypassed!',
+  },
+};
 const lastLevel = NIGHTS.length - 1;
 const levelName = i => `${i+1}. ${NIGHTS[i].name}`;
 // Falling asleep is a dive. Every ten rows the water, and the hour, changes.
@@ -51,7 +88,9 @@ const COLORS = ['#ff7a9c', '#ffc857', '#7ad7f0', '#b79cff', '#8fe3a4'];
 let save;
 try { save = JSON.parse(localStorage.oms2); } catch {}
 if (!save?.brain?.weight) save = { brain: newBrain(), stars: [], overtime: 0, daily: null, muted: false };
-if (!heroOf(save.hero)) save.hero = 'kiko';
+const clearedCount = () => save.stars.filter(Boolean).length;
+const isUnlocked = h => !!h && clearedCount() >= (UNLOCK_AT[h.id] ?? 0);
+if (!isUnlocked(heroOf(save.hero))) save.hero = 'kiko';
 const store = () => { try { localStorage.oms2 = JSON.stringify(save); } catch {} };
 const today = () => new Date().toLocaleDateString('sv'); // YYYY-MM-DD, local
 save.calendar ??= {};
@@ -91,18 +130,21 @@ function start(mode, n, retrySeed, memory) {
   const day = today();
   const daily = mode === 'daily' || mode === 'custom';
   const seed = mode === 'daily' ? +day.replaceAll('-', '') : retrySeed ?? Math.floor(Math.random() * 2 ** 31);
+  const riddleHero = mode === 'week' ? (RIDDLES[n] ?? null) : null;
   G = newNight(n, seed, daily ? newBrain() : save.brain, mode === 'daily' ? 'kiko' : save.hero,
-    mode === 'custom' ? save.custom : null, mode !== 'daily' && retrySeed !== undefined ? Math.random : null);
+    mode === 'custom' ? save.custom : null, mode !== 'daily' && retrySeed !== undefined ? Math.random : null, riddleHero);
   Object.assign(G, { mode, seed, day, ready: false, zone: 0, beat: 0, danger: 0, ending: 0, closeCall: false });
   if (seed === retrySeed && memory) G.memory = memory;
   enterGame();
   $('timer').textContent = '0s';
-  $('cardTitle').textContent = nightTitle();
+  $('cardTitle').textContent = mode === 'week' && n === 0 ? 'Tutorial' : nightTitle();
   const goal = `Grab ${G.pages.size} pages. Reach bed.`;
-  $('cardText').textContent = mode === 'daily' ? `${goal} ★ ${Daily.target(day, G).label}.`
+  $('cardText').textContent = mode === 'week' && n === 0 ? '1) Grab 2 gold pages.  2) Dodge pink AI alerts to send an echo.  3) Reach bed.'
+    : mode === 'daily' ? `${goal} ★ ${Daily.target(day, G).label}.`
     : mode === 'custom' ? `${levelName(n)} · ${G.foes.length} guard${G.foes.length === 1 ? '' : 's'}. ${goal}`
     : mode === 'overtime' ? `They get faster each dive. ${goal}` : `${NIGHTS[n].text} ${goal}`;
-  if (n === 0 && !daily) say('Dodge red alerts. I’ll chase your echo!');
+  if (n === 0 && mode === 'week') say('Tutorial: Grab the 2 gold pages. Dodge pink AI alerts to send an echo!');
+  else if (G.riddle) say(G.hero === G.riddle.hero ? `Clever runner choice! Reach bed and use ${heroOf(G.hero).skill}.` : RIDDLE_CLUES[G.riddle.hero].intro);
   if (G.memory) {
     $('cardTitle').textContent = 'Rematch';
     $('cardText').textContent = `I remember you went ${NAMES[G.memory.dir]}. Take another exit at the pink ring for an echo and +1 skill.`;
@@ -127,7 +169,9 @@ function steer(dir) {
       return;
     }
     G.ready = true; $('card').className = 'gone';
-    say('Grab the gold pages, then get to bed.');
+    if (G.mode === 'week' && G.n === 0) say('Tutorial: Follow the gold arrow to grab 2 homework pages.');
+    else if (G.riddle && G.hero !== G.riddle.hero) say(RIDDLE_CLUES[G.riddle.hero].intro);
+    else say('Grab the gold pages, then get to bed.');
   }
   if (G.mode === 'trial') G.pendingTurn = dir;
   else press(G, dir);
@@ -208,9 +252,22 @@ function react(e, P = G) {
   if (e.type === 'slipper') { fx.push({ x: e.from[0], y: e.from[1], x0: x, y0: y, slipper: true, t: 0 }); shake(); beep(500, .1, 0, 'square', .06); beep(160, .2, .12, 'square', .08); }
   if (e.type === 'page') { float('Got it!', x, y); ring(x, y, '#ffc857', 2); beep(523, .08); beep(784, .14, .08); if (!B) say(any(LINES.page)); }
   if (e.type === 'open') {
-    float('Bed is ready. RUN!', x, y); say('Homework done. Get to bed!');
+    float(P.riddle && !P.riddle.solved ? `${RIDDLE_CLUES[P.riddle.hero].name}!` : 'Bed is ready. RUN!', x, y);
+    if (P.riddle && !P.riddle.solved) say(P.hero === P.riddle.hero ? RIDDLE_CLUES[P.riddle.hero].right : RIDDLE_CLUES[P.riddle.hero].wrong);
+    else say(P.mode === 'week' && P.n === 0 ? 'Homework done! Follow the gold arrow down to your bed!' : 'Homework done. Get to bed!');
     beep(523, .08); beep(784, .14, .08); beep(1047, .25, .18);
     ring(P.bed % P.m.size, Math.floor(P.bed / P.m.size), '#ffc857', 5);
+  }
+  if (e.type === 'riddleBlocked') {
+    float(RIDDLE_CLUES[e.hero].name + '!', x, y);
+    say(e.rightHero ? (P.charges ? RIDDLE_CLUES[e.hero].right : 'Send an echo to recharge your skill for the bed!') : RIDDLE_CLUES[e.hero].wrong);
+    shake(); beep(240, .2, 0, 'sawtooth', .08);
+  }
+  if (e.type === 'riddleSolved') {
+    const [bx, by] = [P.bed % P.m.size, Math.floor(P.bed / P.m.size)];
+    ring(bx, by, '#65ffe4', 4); float('Seal broken!', bx, by);
+    say(RIDDLE_CLUES[e.hero].solved);
+    beep(784, .1); beep(1175, .2, .08);
   }
   if (e.type === 'locked') say('Homework first. Then bed.');
   if (e.type === 'caught') {
@@ -228,7 +285,7 @@ function finish() {
   const old = save.calendar[G.day]?.best ?? null;
   if (G.mode === 'daily') Daily.record(save.calendar, G);
   store(); show('over');
-  const joined = won && G.mode === 'week' && firstClear ? HEROES[n + 1] : null;
+  const joined = won && G.mode === 'week' && firstClear ? HEROES.find(h => UNLOCK_AT[h.id] === n + 1) : null;
   $('unlock').hidden = !joined;
   if (joined) {
     $('unlockName').textContent = `${joined.name} joins you!`;
@@ -237,6 +294,8 @@ function finish() {
     $('unlockUse').onclick = () => { save.hero = joined.id; store(); $('unlockUse').textContent = 'Ready to run'; $('unlockUse').disabled = true; $('again').focus(); };
   }
   G.joined = joined;
+  const wrongRiddle = !won && G.riddle && !G.riddle.solved && G.hero !== G.riddle.hero;
+  $('switchRunner').hidden = !wrongRiddle;
   const next = won && (G.mode === 'week' || G.mode === 'overtime');
   const fork = won || G.mode === 'daily' ? null : rematchFork(G);
   G.next = [next && n >= lastLevel ? 'overtime' : G.mode, next ? n + 1 : n, won ? undefined : G.seed, fork];
@@ -246,7 +305,8 @@ function finish() {
   $('overStars').hidden = !won || G.mode === 'daily';
   const pages = G.pages.size;
   $('overWhy').textContent = !won
-    ? `The ${G.by} caught you ${pages ? `with ${pages} page${pages > 1 ? 's' : ''} left` : `${G.left} step${G.left === 1 ? '' : 's'} from bed`}.`
+    ? wrongRiddle ? RIDDLE_CLUES[G.riddle.hero].wrong
+      : `The ${G.by} caught you ${pages ? `with ${pages} page${pages > 1 ? 's' : ''} left` : `${G.left} step${G.left === 1 ? '' : 's'} from bed`}.`
     : G.mode === 'daily' ? `${t} seconds. ${old === null ? 'First time today.' : G.time < old ? 'New best today!' : `${(G.time - old).toFixed(1)}s off your best.`}`
     : got === 3 ? `Perfect night in ${t} seconds.`
     : [G.hits ? 'Step in no traps for a star.' : '', G.time > G.par ? `Finish in ${G.par}s for a star. You took ${t}s.` : ''].filter(Boolean).join(' ');
@@ -306,6 +366,7 @@ function runReport(fork) {
 function show(id) {
   for (const s of ['title', 'menu', 'battle', 'game', 'over', 'ranks', 'runners', 'levels', 'dailySetup']) $(s).hidden = s !== id;
   $('postTime').hidden = true;
+  $('switchRunner').hidden = true;
   document.body.dataset.screen = id;
   if (id === 'title' || id === 'menu') dailyPreview();
   const controls = $('audioControls');
@@ -321,23 +382,23 @@ function show(id) {
   scrollTo(0, 0);
 }
 function menu() {
-  const open = save.stars.filter(Boolean).length, n = Math.min(lastLevel, open);
-  $('region').textContent = REGIONS[Math.floor(n/5)] + '  ·  ' + open + '/' + NIGHTS.length + ' cleared';
+  const open = clearedCount(), n = Math.min(lastLevel, open), unlocked = HEROES.filter(isUnlocked).length;
+  $('region').textContent = (open === 0 ? 'Tutorial' : REGIONS[Math.floor(n/5)]) + '  ·  ' + open + '/' + NIGHTS.length + ' cleared';
   $('destination').textContent = NIGHTS[n].name;
   $('runnerName').textContent = heroOf(save.hero).name;
   $('runnerSkill').textContent = heroOf(save.hero).skill;
-  $('runner').querySelector('.change').textContent = open ? 'Change ›' : `1/${HEROES.length} ›`;
-  $('play').textContent = open > lastLevel ? `Replay level ${n+1}` : `▶  Play level ${n+1}`;
+  $('runner').querySelector('.change').textContent = unlocked > 1 ? 'Change ›' : `1/${HEROES.length} ›`;
+  $('play').textContent = open === 0 ? '▶  Start Tutorial' : open > lastLevel ? `Replay level ${n+1}` : `▶  Play level ${n+1}`;
   $('play').onclick = () => start('week', n);
   $('nights').innerHTML = '';
   $('heroes').innerHTML = '';
   HEROES.forEach((h, i) => {
-    const b = document.createElement('button'), locked = i > 0 && !save.stars[i - 1];
+    const b = document.createElement('button'), locked = !isUnlocked(h), need = UNLOCK_AT[h.id];
     b.innerHTML = `<canvas></canvas>${locked ? '?' : h.name}`;
     b.setAttribute('aria-pressed', h.id === save.hero);
-    b.setAttribute('aria-label', locked ? `Locked runner. Clear level ${i} to unlock` : `${h.name}, ${h.skill}`);
+    b.setAttribute('aria-label', locked ? `Locked runner. Clear level ${need} to unlock` : `${h.name}, ${h.skill}`);
     b.onclick = () => {
-      if (locked) { $('heroText').innerHTML = `<b>Locked.</b> Clear level ${i} to meet this runner.`; return; }
+      if (locked) { $('heroText').innerHTML = `<b>Locked.</b> Clear level ${need} to meet this runner.`; return; }
       save.hero = h.id; store(); beep(600 + i * 60, .1); describe();
       for (const o of $('heroes').children) o.setAttribute('aria-pressed', o === b);
     };
@@ -353,7 +414,8 @@ function menu() {
     const b = document.createElement('button'), s = save.stars[i] || 0;
     b.disabled = i > open;
     const lock = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 7V5a4 4 0 0 1 8 0v2M3 7h10v8H3Z" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
-    b.innerHTML = `${i+1}<span>${b.disabled ? lock : s ? '★'.repeat(s) : 'Play'}</span>`;
+    const tag = RIDDLES[i] && !b.disabled ? '✦' : '';
+    b.innerHTML = `${i+1}${tag}<span>${b.disabled ? lock : s ? '★'.repeat(s) : i === 0 ? 'Intro' : 'Play'}</span>`;
     b.setAttribute('aria-label', `Level ${i+1} · ${night.name}, ${b.disabled ? 'locked' : s + ' stars'}`);
     if (i === open) b.className = 'current';
     b.onclick = () => start('week', i);
@@ -388,6 +450,8 @@ function feedFace() {
   } else if (activeForecast) {
     const d = G.forecast.guess.dir, pct = Math.round(G.forecast.guess.sure * 100);
     badge.textContent = `NEXT: ${NAMES[d].toUpperCase()} ${'↑→↓←'[d]} · ${pct}%`;
+  } else if (G.mode === 'week' && G.n === 0 && G.turns === 0) {
+    badge.textContent = 'TUTORIAL';
   } else if (G.turns > 0) {
     badge.textContent = `READ ${Math.round(G.called / G.turns * 100)}% (${G.called}/${G.turns})`;
   } else {
@@ -398,6 +462,7 @@ function feedFace() {
     const unclaimed = B?.flags.filter(f => f.owner === null).length;
     say(B ? B.elapsed > 50 ? 'Last ten seconds. Steal one back!' :
       unclaimed ? `${unclaimed} free ${unclaimed === 1 ? 'flag' : 'flags'} left. Can you get there first?` : 'Every flag is taken. Time to steal one.'
+      : G.riddle && !G.riddle.solved && G.hero !== G.riddle.hero ? RIDDLE_CLUES[G.riddle.hero].wrong
       : G.danger > .4 ? 'Right behind you. Don’t turn on autopilot.' : TAUNTS[lastTaunt]);
     spokeAt = time;
   }
@@ -420,8 +485,9 @@ function feedFace() {
 function hud() {
   if (B) return battleHud();
   const total = G.rules.pages;
-  $('nightName').textContent = G.mode === 'daily' ? 'Daily' : G.mode === 'overtime' ? nightTitle() : `Lv. ${G.n+1}`;
-  $('objective').textContent = G.pages.size ? `Pages ${total - G.pages.size}/${total} · ${metres(place(G.m, G.me)[1])}m` : 'Get to bed!';
+  $('nightName').textContent = G.mode === 'daily' ? 'Daily' : G.mode === 'overtime' ? nightTitle() : G.mode === 'week' && G.n === 0 ? 'Tutorial' : `Lv. ${G.n+1}`;
+  $('objective').textContent = G.pages.size ? `Pages ${total - G.pages.size}/${total} · ${metres(place(G.m, G.me)[1])}m`
+    : G.riddle && !G.riddle.solved ? RIDDLE_CLUES[G.riddle.hero].name + '!' : 'Get to bed!';
   if (G.mode === 'daily') {
     const goal = Daily.target(G.day, G);
     const bonus = goal.progress(G);
@@ -693,6 +759,35 @@ function drawView(c, left, width, P) { // what one runner sees; the camera follo
   if (ready) { c.globalAlpha = .4 + .3 * Math.sin(time * 6); dot(c, '#ffc857', (bx + .5) * tile, (by + .5) * tile, tile * .95); }
   c.strokeStyle = '#ffc857'; c.lineWidth = 4; c.setLineDash(ready ? [] : [8, 6]); c.beginPath(); c.roundRect(bx * tile + 1, by * tile + 1, tile - 2, tile - 2, 8); c.stroke(); c.setLineDash([]);
   c.globalAlpha = ready ? 1 : .75; sprite(c, bx, by, tile, PROPS.bed, .95); c.globalAlpha = 1;
+  if (P.riddle && !P.riddle.solved) {
+    const cx = (bx + .5) * tile, cy = (by + .5) * tile, r = P.riddle.hero;
+    c.save();
+    if (r === 'bolt') {
+      c.strokeStyle = '#ff4d7d'; c.lineWidth = 4; c.setLineDash([6, 6]); c.lineDashOffset = -time * 30;
+      c.beginPath(); c.arc(cx, cy, tile * .68, 0, 7); c.stroke(); c.setLineDash([]);
+      for (let i = 0; i < 3; i++) {
+        const a = time * 2.2 + i * 2.09;
+        dot(c, '#ff3d6e', cx + Math.cos(a) * tile * .56, cy + Math.sin(a) * tile * .56, 7);
+        dot(c, '#ffc857', cx + Math.cos(a) * tile * .56 + 3, cy + Math.sin(a) * tile * .56 - 3, 3);
+      }
+    } else if (r === 'nana') {
+      sprite(c, bx, by - .08, tile, drawPhone('phone', Math.sin(time * 4), 0, false), .82);
+    } else if (r === 'mochi') {
+      c.strokeStyle = '#d16bff'; c.lineWidth = 6;
+      c.beginPath(); c.arc(cx, cy, tile * (.55 + .07 * Math.sin(time * 5)), 0, 7); c.stroke();
+      dot(c, '#a542ff44', cx, cy, tile * .65);
+    } else if (r === 'hoot') {
+      c.strokeStyle = '#65ffe4'; c.lineWidth = 4;
+      c.beginPath(); c.roundRect(bx * tile - 4, by * tile - 4, tile + 8, tile + 8, 12); c.stroke();
+      for (const d of [-14, 0, 14]) line(c, '#ff5c8a', 4, `M${cx + d} ${by * tile - 2}V${(by + 1) * tile + 2}`);
+    } else if (r === 'boo') {
+      c.translate(cx, cy); c.rotate(time * 2.2);
+      c.fillStyle = '#ff3d6e44'; c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, tile * .9, -.45, .45); c.fill();
+      c.rotate(-time * 2.2);
+      dot(c, '#14060c', 0, 0, 12); dot(c, '#ff3d6e', 0, 0, 9); dot(c, '#fff3e0', 0, 0, 5); dot(c, '#14060c', Math.cos(time * 2.2) * 2, Math.sin(time * 2.2) * 2, 2.5);
+    }
+    c.restore();
+  }
   for (const p of P.pages) sprite(c, ...at(p), tile, drawPage);
   }
   if (P.memory) {
@@ -883,7 +978,7 @@ function frame(now) {
   if (!$('title').hidden) drawStrip();
   if (!$('battle').hidden) portrait($('pick1').firstElementChild, save.battleHero, false);
   if (!$('menu').hidden) portrait($('runnerArt'),save.hero,false);
-  if (!$('runners').hidden) HEROES.forEach((h, i) => portrait($('heroes').children[i].firstChild, h.id, i > 0 && !save.stars[i - 1]));
+  if (!$('runners').hidden) HEROES.forEach((h, i) => portrait($('heroes').children[i].firstChild, h.id, !isUnlocked(h)));
   if (G?.joined && !$('over').hidden) portrait($('unlockArt'), G.joined.id, false);
   if (G && !$('game').hidden) { update(dt); if (!$('game').hidden) { drawBoard(); feedFace(); } }
 }
@@ -969,6 +1064,7 @@ function leaveRun(backPressed = false) {
   show('menu');
 }
 $('home').onclick = () => leaveRun();
+$('switchRunner').onclick = () => { G = null; menu(); show('runners'); };
 $('skill').onclick = () => { skill(); $('skill').blur(); };
 $('start').onclick = () => { show('menu'); $('play').focus(); };
 function goBack() {
@@ -1011,16 +1107,6 @@ $('music').onclick = () => {
   if (save.muted || save.noMusic) save.noMusic = save.muted = false;
   else save.noMusic = true;
   score.wake(); store(); muteText(); $('music').blur();
-};
-$('share').onclick = async () => {
-  const link = location.protocol.startsWith('http') && !['localhost','127.0.0.1','[::1]'].includes(location.hostname) ? `\n${location.href.split('#')[0]}` : '';
-  const result = G.mode === 'trial' ? (G.over === 'bed' ? `time trial ${raceTime(G.replay.length)}` : 'time trial unfinished') : G.over === 'bed' ? `in bed after ${G.time.toFixed(1)}s ${'⭐'.repeat(stars(G))}` : `my ${G.by} caught me`;
-  const text = B ? `One More Scroll · Flag Control · ${label(0)} ${B.points[0]} – ${B.points[1]} ${label(1)} · Match ${B.wins.join('–')}.${link}`
-    : G.mode === 'daily' ? `One More Scroll · Daily ${G.day}\n${G.over === 'bed' ? G.time.toFixed(1) + 's' : 'Caught'} · ${G.echoes} echoes · Run ${save.calendar[G.day].attempts}\n${G.over === 'bed' && Daily.target(G.day).met(G) ? '⭐ Gold' : '🎯'} · ${Daily.target(G.day,G).label}\n${Daily.week(save.calendar, G.day).map(d => ({'★':'🟨','✓':'🟩','·':'🟦','–':'⬜'})[d.mark]).join('')}\nCan you beat my run?${link}`
-    : `One More Scroll, ${nightTitle()}: ${result}\nThe Feed guessed ${G.called} of my ${G.turns} turns.${G.trail.length ? ' Blue is where I surprised it.\n' + G.trail.map(hit => hit ? '🟥' : '🟦').join('') : ''}${link}`;
-  try { await navigator.clipboard.writeText(text); $('share').textContent = 'Copied'; }
-  catch { $('share').textContent = 'Could not copy'; }
-  setTimeout(() => $('share').textContent = 'Copy result', 1500);
 };
 const KEYS = { arrowup: 0, w: 0, arrowright: 1, d: 1, arrowdown: 2, s: 2, arrowleft: 3, a: 3 };
 addEventListener('keydown', e => {
