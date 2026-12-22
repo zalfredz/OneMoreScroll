@@ -2,13 +2,26 @@ const $ = id => document.getElementById(id);
 const SPAN = 720, TILE = 56; // logical height of the board, and of one square
 const any = list => list[Math.floor(Math.random() * list.length)];
 
+const REGIONS = ['Sunlit Reef', 'Sunken City', 'The Abyss'];
 const NIGHTS = [
-  { name: 'Monday', text: 'One video before bed. Now my room is underwater and my phone is alive. Two pages, then bed. Dodge red alerts to send an echo.', end: 'I put my phone face down. It buzzed through the pillow.' },
-  { name: 'Tuesday', text: 'I muted my phone. The class chat found me anyway. Amber alerts turn red in a second. Grab three pages, then get to bed.', end: 'I left the group chat. A bigger screen lit up across the room.' },
-  { name: 'Wednesday', text: 'My tablet synced with my phone. Now it cuts me off. Take the long way around to collect three pages and get to bed.', end: 'I pulled both plugs. For a second the room went quiet.' },
-  { name: 'Thursday', text: 'Lights out. The screens still glow. Follow the gold glints to three pages, then find my bed in the dark.', end: 'One notification left. “Your weekly recap is ready.”' },
-  { name: 'Friday', text: 'The Feed saved every turn this week. Tonight I’m leaving both screens outside. Get three pages home through the last wave.', end: 'The phone stayed in the hall. I slept through the night.' },
-];
+  ['First Ping', 'One video before bed. Now my room is underwater and my phone is alive.', 'I put it face down. It buzzed through the pillow.'],
+  ['Group Chat', 'The class chat found me. Amber alerts turn red in a second.', 'I muted the chat. A bigger screen lit up.'],
+  ['Double Vision', 'My tablet synced with my phone. Now it cuts me off.', 'I pulled both plugs. For a second, silence.'],
+  ['Blackout', 'Lights out. Follow the gold glints through the dark.', 'A blue glow leaked under the door.'],
+  ['Undertow', 'The Feed knows my shortcuts. I’ll send an echo down one.', 'I left my phone outside. My wrist started buzzing.'],
+  ['Wrist Alarm', 'My watch patrols the ruins. Get too close and it gives chase.', 'A message flashed across the glass. “Still up?”'],
+  ['Read Receipts', 'I opened the message. Now every screen knows where I am.', 'I switched off read receipts.'],
+  ['Ghost Signal', 'The streetlights died. The watches still see me.', 'A row of windows lit up ahead.'],
+  ['Infinite Feed', 'One swipe and my notes scattered across the city.', 'I found the last page under a ticking clock.'],
+  ['Rush Hour', 'Another watch joined the patrol. I need a gap between them.', 'The city fell away. Below me, a sea of screens.'],
+  ['Freefall', 'My phone keeps dropping reminders into the trench.', 'I turned off the reminders. Autoplay stayed on.'],
+  ['Afterglow', 'The next clip starts in the dark. Follow the gold.', 'I found the autoplay switch.'],
+  ['Low Battery', 'One percent left. The Feed is speeding up.', 'The screen went black. My watch took over.'],
+  ['Last Call', 'Three watches are circling. I can draw one away and double back.', 'I set the alarm and took off my watch.'],
+  ['Lights Out', 'One last dive. Finish the work and leave every screen outside.', 'The phone stayed in the hall. I slept through the night.']
+].map(([name,text,end]) => ({name,text,end}));
+const lastLevel = NIGHTS.length - 1;
+const levelName = i => `${i+1}. ${NIGHTS[i].name}`;
 // Falling asleep is a dive. Every ten rows the water, and the hour, changes.
 const ZONES = [
   { name: 'The Shallows', hour: '9 PM', floor: '#1b5468', wall: '#46a3a8', side: '#2d757f', props: ['shelf', 'coral', 'plant', 'desk'] },
@@ -51,7 +64,8 @@ function dailyPreview() {
   const text = entry?.gold ? `★ Gold · ${entry.best.toFixed(1)}s`
     : entry?.best != null ? `✓ ${entry.best.toFixed(1)}s · Try for gold` : '★ ' + Daily.target(day).label;
   $('dailyPreview').textContent = text;
-  $('dailyInfo').textContent = text;
+  $('dailyGoal').textContent = Daily.target(day).label;
+  $('dailyInfo').textContent = entry?.best != null ? text : 'Same maze for everyone · Kiko';
 }
 function dailyReport() {
   const days = Daily.week(save.calendar, G.day), entry = save.calendar[G.day];
@@ -63,30 +77,34 @@ function dailyReport() {
   }).join('');
   return `<div class="week"><strong>${summary}</strong><span>Run ${entry.attempts}</span><div>${marks}</div></div>`;
 }
-const nightTitle = () => B ? `Round ${B.round}` : G.mode === 'daily' ? 'Daily maze' : G.n < 5 ? NIGHTS[G.n].name : `Overtime ${G.n - 4}`;
-
+const nightTitle = () => B ? `Round ${B.round}`
+  : G.mode === 'daily' ? 'Daily maze' : G.mode === 'custom' ? 'Custom daily'
+  : G.mode === 'overtime' ? `Endless ${G.n - lastLevel}` : levelName(G.n);
 let G = null, B = null, net = null, time = 0, fx = [], floats = [], base = null, held = [];
 
 /* ---------- flow ---------- */
 function start(mode, n, retrySeed, memory) {
   B = null;
   const day = today();
-  const seed = mode === 'daily' ? +day.replaceAll('-', '') : retrySeed ?? Math.floor(Math.random() * 2 ** 31);
-  G = newNight(n, seed, mode === 'daily' ? newBrain() : save.brain, mode === 'daily' ? 'kiko' : save.hero); // daily: same runner and a Feed with no memory, fair for everyone
+  const daily = mode === 'daily' || mode === 'custom';
+  const seed = daily ? +day.replaceAll('-', '') : retrySeed ?? Math.floor(Math.random() * 2 ** 31);
+  G = newNight(n, seed, daily ? newBrain() : save.brain, mode === 'daily' ? 'kiko' : save.hero,
+    mode === 'custom' ? save.custom : null);
   Object.assign(G, { mode, seed, day, ready: false, zone: 0, beat: 0, danger: 0, ending: 0, closeCall: false });
   if (seed === retrySeed && memory) G.memory = memory;
   enterGame();
   $('timer').textContent = '0s';
   $('cardTitle').textContent = nightTitle();
-  $('cardText').textContent = n < 5 ? NIGHTS[n].text : 'You should be asleep. It gets faster every night.';
-  if (mode === 'daily') {
-    $('cardText').textContent = `Grab 3 pages and reach bed. Dodge red alerts to send echoes. ★ Bonus: ${Daily.target(day, G).label}.`;
-  }
+  const goal = `Grab ${G.pages.size} pages. Reach bed.`;
+  $('cardText').textContent = mode === 'daily' ? `${goal} ★ ${Daily.target(day, G).label}.`
+    : mode === 'custom' ? `${levelName(n)} · ${G.foes.length} catcher${G.foes.length === 1 ? '' : 's'}. ${goal}`
+    : mode === 'overtime' ? `They get faster each dive. ${goal}` : `${NIGHTS[n].text} ${goal}`;
+  if (n === 0 && !daily) say('Dodge red alerts. I’ll chase your echo!');
   if (G.memory) {
     $('cardTitle').textContent = 'Rematch';
     $('cardText').textContent = `I remember you went ${NAMES[G.memory.dir]}. Take another exit at the pink ring for an echo and +1 skill.`;
   }
-  $('cardGo').textContent = matchMedia('(pointer:coarse)').matches ? 'Swipe or tap an arrow to run' : 'Press an arrow key to run';
+  $('cardGo').textContent = matchMedia('(pointer:coarse)').matches ? 'Swipe or tap to run' : 'Move · WASD / ↑↓←→    Skill · Space';
 }
 function enterGame() {
   base = null; fx = []; floats = []; held = [];
@@ -201,7 +219,7 @@ function finish() {
   const won = G.over === 'bed', n = G.n, got = stars(G), t = G.time.toFixed(1);
   const firstClear = !save.stars[n];
   if (won && G.mode === 'week') save.stars[n] = Math.max(save.stars[n] || 0, got);
-  if (won && G.mode === 'overtime') save.overtime = Math.max(save.overtime, n - 4);
+  if (won && G.mode === 'overtime') save.overtime = Math.max(save.overtime, n - lastLevel);
   const old = save.calendar[G.day]?.best ?? null;
   if (G.mode === 'daily') Daily.record(save.calendar, G);
   store(); show('over');
@@ -214,9 +232,9 @@ function finish() {
     $('unlockUse').onclick = () => { save.hero = joined.id; store(); $('unlockUse').textContent = 'Ready to run'; $('unlockUse').disabled = true; $('again').focus(); };
   }
   G.joined = joined;
-  const next = won && G.mode !== 'daily';
+  const next = won && (G.mode === 'week' || G.mode === 'overtime');
   const fork = won ? null : rematchFork(G);
-  G.next = [next && n >= 4 ? 'overtime' : G.mode, next ? n + 1 : n, won ? undefined : G.seed, fork];
+  G.next = [next && n >= lastLevel ? 'overtime' : G.mode, next ? n + 1 : n, won ? undefined : G.seed, fork];
   $('overNight').textContent = G.mode === 'daily' ? `Daily maze · ${G.day}` : nightTitle();
   $('overTitle').textContent = won ? G.mode === 'week' ? `${NIGHTS[n].name} clear!` : any(LINES.bed) : 'Caught!';
   $('overStars').textContent = '★'.repeat(got) + '☆'.repeat(3 - got);
@@ -229,8 +247,10 @@ function finish() {
     : [G.hits ? 'Step in no traps for a star.' : '', G.time > G.par ? `Finish in ${G.par}s for a star. You took ${t}s.` : ''].filter(Boolean).join(' ');
   if (won && G.mode === 'week') $('overWhy').textContent = NIGHTS[n].end + ' ' + $('overWhy').textContent;
   $('read').innerHTML = runReport(fork) + (G.mode === 'daily' ? dailyReport() : '');
-  $('home').textContent = 'All nights'; $('again').disabled = false;
-  $('again').textContent = !won ? (fork ? 'Rematch' : 'Try again') : G.mode === 'daily' ? (save.calendar[G.day].gold ? 'Beat that time' : 'Go for gold') : n === 4 ? 'You beat the week. Overtime?' : n > 4 ? 'One more night' : `On to ${NIGHTS[n + 1].name}`;
+  $('home').textContent = 'Menu'; $('again').disabled = false;
+  $('again').textContent = !won ? (fork ? 'Rematch' : 'Try again')
+    : G.mode === 'daily' ? (save.calendar[G.day].gold ? 'Beat that time' : 'Go for gold')
+    : G.mode === 'custom' ? 'Play again' : n >= lastLevel ? 'Dive deeper' : `Next · ${NIGHTS[n+1].name}`;
   $('again').focus();
 }
 // Draw the actual exits at the remembered junction, with the old move in pink.
@@ -264,7 +284,7 @@ function runReport(fork) {
   return `${recap}<div class="runStats">${total} · ${echo}${G.brokeLoop ? ' · Loop broken' : ''}</div>`;
 }
 function show(id) {
-  for (const s of ['title', 'menu', 'battle', 'game', 'over', 'ranks']) $(s).hidden = s !== id;
+  for (const s of ['title', 'menu', 'battle', 'game', 'over', 'ranks', 'runners', 'levels', 'dailySetup']) $(s).hidden = s !== id;
   $('postTime').hidden = true;
   document.body.dataset.screen = id;
   if (id === 'title' || id === 'menu') dailyPreview();
@@ -277,12 +297,16 @@ function show(id) {
     controls.prepend($('back'));
     document.querySelector('main').prepend(controls);
   }
-  if (id === 'menu') { B = null; menu(); }
+  if (id === 'menu') { B = null; fromLevels = false; menu(); }
   scrollTo(0, 0);
 }
 function menu() {
-  const open = Math.min(5, save.stars.filter(Boolean).length), n = Math.min(4, open);
-  $('play').textContent = open === 5 ? 'Replay Friday' : `Play ${NIGHTS[n].name}`;
+  const open = save.stars.filter(Boolean).length, n = Math.min(lastLevel, open);
+  $('region').textContent = REGIONS[Math.floor(n/5)] + '  ·  ' + open + '/' + NIGHTS.length + ' cleared';
+  $('destination').textContent = NIGHTS[n].name;
+  $('runnerName').textContent = heroOf(save.hero).name;
+  $('runnerSkill').textContent = heroOf(save.hero).skill;
+  $('play').textContent = open > lastLevel ? `Replay level ${n+1}` : `▶  Play level ${n+1}`;
   $('play').onclick = () => start('week', n);
   $('nights').innerHTML = '';
   $('heroes').innerHTML = '';
@@ -290,9 +314,9 @@ function menu() {
     const b = document.createElement('button'), locked = i > 0 && !save.stars[i - 1];
     b.innerHTML = `<canvas></canvas>${locked ? '?' : h.name}`;
     b.setAttribute('aria-pressed', h.id === save.hero);
-    b.setAttribute('aria-label', locked ? `Locked runner. Clear ${NIGHTS[i - 1].name} to unlock` : `${h.name}, ${h.skill}`);
+    b.setAttribute('aria-label', locked ? `Locked runner. Clear level ${i} to unlock` : `${h.name}, ${h.skill}`);
     b.onclick = () => {
-      if (locked) { $('heroText').innerHTML = `<b>Locked.</b> Clear ${NIGHTS[i - 1].name} to meet this runner.`; return; }
+      if (locked) { $('heroText').innerHTML = `<b>Locked.</b> Clear level ${i} to meet this runner.`; return; }
       save.hero = h.id; store(); beep(600 + i * 60, .1); describe();
       for (const o of $('heroes').children) o.setAttribute('aria-pressed', o === b);
     };
@@ -300,15 +324,23 @@ function menu() {
   });
   describe();
   NIGHTS.forEach((night, i) => {
+    if (i % 5 === 0) {
+      const heading = document.createElement('h3');
+      heading.textContent = REGIONS[i/5];
+      $('nights').append(heading);
+    }
     const b = document.createElement('button'), s = save.stars[i] || 0;
-    b.innerHTML = `${night.name.slice(0, 3)}<span>${'★'.repeat(s)}${'☆'.repeat(3 - s)}</span>`;
     b.disabled = i > open;
-    b.setAttribute('aria-label', `${night.name}, ${i > open ? 'locked' : s + ' of 3 stars'}`);
+    const lock = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 7V5a4 4 0 0 1 8 0v2M3 7h10v8H3Z" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+    b.innerHTML = `${i+1}<span>${b.disabled ? lock : s ? '★'.repeat(s) : 'Play'}</span>`;
+    b.setAttribute('aria-label', `Level ${i+1} · ${night.name}, ${b.disabled ? 'locked' : s + ' stars'}`);
+    if (i === open) b.className = 'current';
     b.onclick = () => start('week', i);
     $('nights').append(b);
   });
+  // Preserve Endless access for players who cleared the original five courses.
   $('overtime').disabled = open < 5;
-  $('overtimeInfo').textContent = open < 5 ? 'Beat Friday first' : `Best: night ${save.overtime}`;
+  $('overtime').textContent = open < 5 ? 'Endless · Clear level 5' : 'Endless' + (save.overtime ? ' · Best ' + save.overtime : '');
 }
 function describe() { const h = heroOf(save.hero); $('heroText').innerHTML = `<b>${h.skill}.</b> ${h.text}`; }
 let spokeAt = 0, lastTaunt = -1;
@@ -344,7 +376,7 @@ function feedFace() {
 function hud() {
   if (B) return battleHud();
   const total = G.rules.pages;
-  $('nightName').textContent = G.mode === 'daily' ? 'Daily' : nightTitle();
+  $('nightName').textContent = G.mode === 'daily' ? 'Daily' : G.mode === 'overtime' ? nightTitle() : `Lv. ${G.n+1}`;
   $('objective').textContent = G.pages.size ? `Pages ${total - G.pages.size}/${total} · ${metres(place(G.m, G.me)[1])}m` : 'Get to bed!';
   if (G.mode === 'daily') {
     const goal = Daily.target(G.day, G);
@@ -392,7 +424,11 @@ function sprite(c, x, y, tile, draw, grow = 1) { // x, y in squares
 const blend = (a, b, k) => '#' + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - k) + parseInt(b.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0')).join('');
 function tint(part, y) { // zones melt into each other over their last rows
   const z = zoneAt(y), next = Math.min(z + 1, ZONES.length - 1);
-  return blend(ZONES[z][part], ZONES[next][part], Math.max(0, (y % 10 - 6) / 4));
+  const baseColor = blend(ZONES[z][part], ZONES[next][part], Math.max(0, (y % 10 - 6) / 4));
+  if (G.n < 5) return baseColor;
+  const palette = G.n < 10 ? {floor:'#142849',side:'#305182',wall:'#7397ca'}
+    : {floor:'#130c34',side:'#422375',wall:'#8a58bc'};
+  return blend(baseColor, palette[part], .65);
 }
 function drawMaze(scale) { // walls never change, so draw them once per size
   const { m } = G, b = document.createElement('canvas');
@@ -427,7 +463,22 @@ function drawMaze(scale) { // walls never change, so draw them once per size
       dot(c, '#dafdff35', a, b+1.7, s); dot(c, '#1029453d', a, b, s);
     }
     const z = zoneAt(y), choice = rand();
-    if (choice < .13) ocean.fan(c, 28, 49, 34, z > 1 ? '#ff8dc7' : '#ff9487');
+    if (G.n >= 10 && choice < .23) {
+      // Cold light from clusters of crystals along the trench.
+      ocean.glow(c,27,30,26,'#52eeff66');
+      for (const [a,h] of [[14,17],[26,33],[39,21]]) {
+        const y = 45-h;
+        c.fillStyle = '#73e4fb';
+        c.fill(new Path2D(`M${a-5} 45V${y+7}L${a} ${y}l6 7V45Z`));
+        line(c,'#d0f8ff',2,`M${a} ${y+4}v${h-7}`);
+      }
+    } else if (G.n >= 5 && G.n < 10 && choice < .24) {
+      // Submerged towers with a few windows still lit.
+      for (const [a,h] of [[8,24],[21,38],[34,30]]) {
+        box(c,'#264a78',a,46-h,14,h,2);
+        for (let b=44-h; b<37;b+=8) box(c,rand()<.5?'#93dce9':'#ffcf80',a+4,b+5,6,4,1);
+      }
+    } else if (choice < .13) ocean.fan(c, 28, 49, 34, z > 1 ? '#ff8dc7' : '#ff9487');
     else if (choice < .24) {
       for (const a of [15,27,38]) ocean.kelp(c, a,48, 23 + rand()*21, z > 1 ? '#afa6ff' : '#5deab6', rand()*10-6);
     } else if (choice < .31) {
@@ -445,7 +496,17 @@ function eye(c, x, y, r, lx, ly, angry) {
   c.strokeStyle = '#14060c'; c.lineWidth = 4; c.lineCap = 'round'; c.beginPath();
   c.moveTo(x - r, y - r * 1.1); c.lineTo(x - r * .1, y - r * .7); c.moveTo(x + r, y - r * 1.1); c.lineTo(x + r * .1, y - r * .7); c.stroke();
 }
-const drawPhone = (kind, lx, ly, asleep, color = kind === 'phone' ? '#ff3d6e' : '#9d6bff') => c => {
+const guardColor = kind => kind === 'phone' ? '#ff3d6e' : kind === 'watch' ? '#ff953e' : '#9d6bff';
+const drawPhone = (kind, lx, ly, asleep, color = guardColor(kind)) => c => {
+  if (kind === 'watch') {
+    c.translate(0, Math.sin(time*9)*2);
+    box(c, INK, 18, 0, 28, 64, 8);
+    box(c, '#a16140', 22, 3, 20, 58, 5);
+    box(c, INK, 6, 8, 52, 48, 15);
+    box(c, asleep ? '#7d86ad' : color, 10, 12, 44, 40, 12);
+    eye(c, 32, 33, 13, lx, ly, !asleep);
+    return;
+  }
   const phone = kind === 'phone', w = phone ? 34 : 52, h = phone ? 50 : 42, run = asleep ? 0 : Math.sin(time * 18) * 5;
   if (!asleep) dot(c, color + '3a', 32, 32, 40 + Math.sin(time * 6) * 3);
   box(c, '#14060c', 21, 52 + Math.max(0, run), 8, 10, 3); box(c, '#14060c', 35, 52 + Math.max(0, -run), 8, 10, 3);
@@ -736,7 +797,7 @@ function drawMap(c, width, P, at, lower) { // the whole dive at a glance
   for (const p of P.pages) mark(at(p), '#ffc857', 3);
   const [bx, by] = at(P.bed); box(c, '#ffc857', left + bx * k - 3, top + by * k - 2, 11, 8, 2);
   }
-  for (const f of G.foes) mark(spot(f), B ? TEAM[prey(f)] : f.kind === 'phone' ? '#ff3d6e' : '#9d6bff', 3.5);
+  for (const f of G.foes) mark(spot(f), B ? TEAM[prey(f)] : guardColor(f.kind), 3.5);
   if (B && !B.players[1-P.id].respawn) mark(spot(B.players[1 - P.id].me), TEAM[1-P.id], 4.5);
   if (P.memory) {
     const [x,y] = at(P.memory.cell);
@@ -781,7 +842,8 @@ function frame(now) {
   ocean.render(time);
   if (!$('title').hidden) drawStrip();
   if (!$('battle').hidden) { portrait($('pick1').firstElementChild, save.battleHero, false); portrait($('pick2').firstElementChild, rivalHero, false); }
-  if (!$('menu').hidden) HEROES.forEach((h, i) => portrait($('heroes').children[i].firstChild, h.id, i > 0 && !save.stars[i - 1]));
+  if (!$('menu').hidden) portrait($('runnerArt'),save.hero,false);
+  if (!$('runners').hidden) HEROES.forEach((h, i) => portrait($('heroes').children[i].firstChild, h.id, i > 0 && !save.stars[i - 1]));
   if (G?.joined && !$('over').hidden) portrait($('unlockArt'), G.joined.id, false);
   if (G && !$('game').hidden) { update(dt); if (!$('game').hidden) { drawBoard(); feedFace(); } }
 }
@@ -814,22 +876,57 @@ function mood(P, dt, hunting) { // heartbeat, close calls, and a word when the w
   else if (P.closeCall && gap > 2.2) { P.closeCall = false; if (P.stun <= 0) float('Close call!', x, y); }
 }
 
-let quickDaily = false;
+let quickDaily = false, fromLevels = false;
+for (let n=0; n<NIGHTS.length; n++) {
+  for (const id of ['dailyLevel','tracks']) $(id).add(new Option(levelName(n), n));
+}
+function setDailyTab(custom) {
+  $('custom').setAttribute('aria-pressed', custom);
+  $('official').setAttribute('aria-pressed', !custom);
+  $('dailyStandard').hidden = custom;
+  $('dailyOptions').hidden = !custom;
+  $('startDaily').textContent = custom ? 'Play custom' : 'Play daily';
+}
+function dailySetup(custom) {
+  dailyPreview();
+  const opts = save.custom ?? {level:2, catchers:3, pace:1, dark:false};
+  $('dailyLevel').value = opts.level;
+  $('catchers').value = opts.catchers;
+  $('pace').value = opts.pace;
+  $('lights').value = opts.dark ? 'off' : 'on';
+  setDailyTab(custom);
+  show('dailySetup');
+}
 $('quickDaily').onclick = $('daily').onclick = e => {
   quickDaily = e.currentTarget === $('quickDaily');
-  start('daily', 2);
+  dailySetup(false);
 };
-$('overtime').onclick = () => start('overtime', 5);
+$('custom').onclick = () => setDailyTab(true);
+$('official').onclick = () => setDailyTab(false);
+$('startDaily').onclick = () => {
+  if ($('dailyOptions').hidden) return start('daily', 2);
+  save.custom = {level:+$('dailyLevel').value, catchers:+$('catchers').value,
+    pace:+$('pace').value, dark:$('lights').value === 'off'};
+  store();
+  start('custom', save.custom.level);
+};
+$('toLevels').onclick = () => { fromLevels = true; show('levels'); };
+$('runner').onclick = () => show('runners');
+$('choose').onclick = () => show('menu');
+$('overtime').onclick = () => start('overtime', NIGHTS.length);
 $('again').onclick = () => B ? battleAgain() : G.mode === 'trial' ? startTrial(G.n) : start(...G.next);
-function leaveRun(returnToTitle = false) {
+function leaveRun(backPressed = false) {
   held = [];
   touch = null;
   if (B) return openLobby();
   // Preserve a completed run even if Back is pressed during the final animation.
   if (G?.over && !$('game').hidden) finish();
   if (G?.mode === 'trial') return openRanks(G.n);
+  const mode = G?.mode;
   G = null;
-  show(returnToTitle ? 'title' : 'menu');
+  if (backPressed && fromLevels && (mode === 'week' || mode === 'overtime')) { menu(); return show('levels'); }
+  if (backPressed && (mode === 'daily' || mode === 'custom')) return dailySetup(mode === 'custom');
+  show('menu');
 }
 $('home').onclick = () => leaveRun();
 $('skill').onclick = () => { skill(); $('skill').blur(); };
@@ -838,7 +935,14 @@ function goBack() {
   switch (document.body.dataset.screen) {
     case 'game':
     case 'over':
-      return leaveRun(G?.mode === 'daily' && quickDaily);
+      return leaveRun(true);
+    case 'dailySetup':
+      show(quickDaily ? 'title' : 'menu');
+      return;
+    case 'levels':
+    case 'runners':
+      show('menu');
+      return;
     case 'battle':
       hangUp();
       show('menu');

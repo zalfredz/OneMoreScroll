@@ -1,6 +1,6 @@
 // Flag Control. The host decides captures, guard contacts, respawns and points.
 // Local: split screen, one keyboard. Online: the host's browser runs the round and streams it to the guest.
-const TEAM = ['#7ad7f0', '#ffa45c'], WINS = 2, PREFIX = 'oms-flags-1-';
+const TEAM = ['#7ad7f0', '#ffa45c'], WINS = 2, PREFIX = 'oms-flags-2-';
 let rivalHero = 'mochi', sinceFrame = 0, pending = [[], []];
 const label = i => B.local ? `${heroOf(B.heroes[i]).name} (P${i + 1})` : i === B.me ? 'You' : heroOf(B.heroes[i]).name;
 const started = () => B.ready[0] && B.ready[1];
@@ -20,19 +20,19 @@ function drawPicks() {
 const nextHero = id => HEROES[(HEROES.findIndex(h => h.id === id) + 1) % HEROES.length].id;
 
 function newMatch(local, me, heroes) {
-  B = { local, me, heroes, wins: [0, 0], round: 0, brains: [newBrain(), newBrain()] };
+  B = { local, me, heroes, guards: Number($('guards').value), wins: [0, 0], round: 0, brains: [newBrain(), newBrain()] };
 }
 function startRound(seed = Math.floor(Math.random() * 2 ** 31)) {
   if (Math.max(...B.wins) >= WINS) { B.wins = [0, 0]; B.round = 0; }
-  Object.assign(B, newBattle(seed, B.heroes, B.brains), { round: B.round + 1, ready: [false, false], done: false });
+  Object.assign(B, newBattle(seed, B.heroes, B.brains, B.guards), { round: B.round + 1, ready: [false, false], done: false });
   B.players.forEach((p, i) => Object.assign(p, { mode: 'battle', id: i, beat: 0, danger: 0, closeCall: false, zone: 0 }));
   G = B.players[B.me];
   sinceFrame = 0; pending = [[], []];
   enterGame();
   $('cardTitle').textContent = `Flag Control · ${B.round}`;
-  $('cardText').textContent = 'Run over flags to steal them. Each one scores every second. Guards send you back to base. Most points in 60s wins.';
+  $('cardText').textContent = 'Each flag earns 1 point per second. Send guards after your rival. First to win two rounds wins.';
   waiting();
-  if (net?.host) net.send({ type: 'round', seed, heroes: B.heroes, wins: B.wins, round: B.round });
+  if (net?.host) net.send({ type: 'round', seed, guards: B.guards, heroes: B.heroes, wins: B.wins, round: B.round });
 }
 function waiting() {
   $('cardGo').textContent = B.local
@@ -200,6 +200,7 @@ function fromGuest(d) { // never trust the other side: only known moves get thro
 function fromHost(d) {
   if (d?.type === 'round' && d.heroes?.length === 2 && d.heroes.every(heroOf)) {
     if (!B) newMatch(false, 1, d.heroes);
+    B.guards = d.guards === 4 ? 4 : 2;
     B.wins = d.wins.map(Number); B.round = d.round - 1; startRound(d.seed);
   }
   if (!B) return;

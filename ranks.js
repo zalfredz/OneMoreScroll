@@ -24,10 +24,10 @@ async function openRanks(n) {
   G = null; B = null; show('ranks');
   track = n;
   const request = ++requestId;
-  [...$('tracks').children].forEach((button, i) => button.setAttribute('aria-pressed', i === n));
+  $('tracks').value = String(n);
   $('rankStatus').textContent = 'Loading times…';
   $('times').replaceChildren();
-  $('race').textContent = 'Race ' + NIGHTS[n].name;
+  $('race').textContent = 'Race level ' + (n + 1);
   $('race').disabled = true;
   let rows;
   try {
@@ -42,12 +42,7 @@ async function openRanks(n) {
   renderRanks(rows || localTimes(n));
   $('race').disabled = false;
 }
-NIGHTS.forEach(({name}, n) => {
-  const button = document.createElement('button');
-  button.textContent = name.slice(0,3);
-  button.onclick = () => openRanks(n);
-  $('tracks').append(button);
-});
+$('tracks').onchange = () => openRanks(Number($('tracks').value));
 $('toRanks').onclick = () => openRanks(track);
 $('race').onclick = () => {
   const name = $('alias').value.trim();
