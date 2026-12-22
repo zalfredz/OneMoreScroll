@@ -1,12 +1,31 @@
 // node test.js
 const assert = require('assert');
-const { seeded, step, exits, back, distances, makeMaze, newBrain, rematchFork, newNight, tick, press, useSkill, SKILLS, stars, goals, newBattle, tickBattle, send, prey, winner } = require('./core.js');
+const { seeded, step, exits, back, distances, makeMaze, newBrain, nightRules, rematchFork, newNight, tick, press, useSkill, SKILLS, stars, goals, newBattle, tickBattle, send, prey, winner } = require('./core.js');
 
 for (let seed = 0; seed < 300; seed++) for (const [size, deep] of [[15, 19], [19, 29], [21, 39]]) {
   const m = makeMaze(size, deep, seeded(seed)), dist = distances(m, [size + 1]);
   m.open.forEach((open, c) => { if (open) assert(dist[c] < Infinity && exits(m, c).length >= 2, `dead end or island ${seed}/${size}`); });
 }
 assert.deepEqual(newNight(3, 5, newBrain()).m, newNight(3, 5, newBrain()).m, 'the daily maze must match for everyone');
+
+// Custom settings never change the map for a given date and course.
+for (let level = 0; level < 15; level++) {
+  const normal = newNight(level, 20261222, newBrain());
+  assert.equal(normal.foes.length, nightRules(level).catchers);
+  for (const catchers of [1, 2, 3, 4, 5]) {
+    const run = newNight(level, 20261222, newBrain(), 'kiko', { catchers, pace:1.18, dark:true });
+    assert.deepEqual(run.m, normal.m);
+    assert.deepEqual(run.pages, normal.pages);
+    assert.equal(new Set(run.foes.map(f => f.cell)).size, catchers);
+    for (let frame=0; frame<120 && !run.over; frame++) tick(run,1/30);
+    assert(run.foes.every(f=>run.m.open[f.cell]));
+  }
+}
+const squads = newBattle(123, ['kiko','mochi'], [newBrain(),newBrain()], 4);
+assert.equal(squads.foes.length,4);
+assert(send(squads,0) && squads.foes.every(f => prey(f) === 1));
+for (let frame=0; frame<300; frame++) tickBattle(squads, 1/30);
+assert.equal(squads.foes.filter(f => prey(f) === 0).length,2);
 
 // Follow an actual forecast at a fork, then test the other branch on the same seed.
 for (const dodge of [false, true]) {
@@ -114,7 +133,7 @@ assert(table['careful 1'].won > .85 && table['careful 5'].won > .25, 'nights mus
 const runners = {};
 for (const hero in SKILLS) {
   const wins = [1, 3, 5].map(n => { let won = 0; const brain = newBrain(); for (let i = 0; i < 80; i++) won += play('careful', n, i * 7 + n, brain, hero).over === 'bed'; return +(won / 80).toFixed(2); });
-  runners[hero] = { tuesday: wins[0], thursday: wins[1], overtime: wins[2] };
+  runners[hero] = { level2: wins[0], level4: wins[1], level6: wins[2] };
   assert(wins[1] > .12 && wins[1] < .8, `${hero} is out of balance`);
 }
 console.table(runners);

@@ -1,7 +1,7 @@
 // Fixed-seed time trials share the same 60 Hz simulation on the client and score server.
 const Trial = (() => {
   const core = typeof module !== 'undefined' ? require('./core.js') : {newNight, newBrain, tick, press, useSkill};
-  const seeds = [42, 1309, 721, 1723, 2681];
+  const seeds = [42, 1309, 721, 1723, 2681, 503, 609, 709, 822, 969, 1066, 1119, 1221, 1377, 1441];
   const maxFrames = 60 * 180;
   function start(n) {
     const g = core.newNight(n, seeds[n], core.newBrain(), 'kiko');
@@ -28,6 +28,6 @@ const Trial = (() => {
     }
     return g.over === 'bed';
   }
-  return { start, advance, verify };
+  return { start, advance, verify, count: seeds.length };
 })();
 if (typeof module !== 'undefined') module.exports = Trial;

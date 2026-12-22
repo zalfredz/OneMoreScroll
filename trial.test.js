@@ -1,7 +1,7 @@
 const Trial = require('./trial.js');
 const {exits,step,back,distances,goals,seeded} = require('./core.js');
 const assert = require('node:assert/strict');
-for (let n=0;n<5;n++) {
+for (let n=0;n<Trial.count;n++) {
   let success = false;
   for (let attempt=0;attempt<50 && !success;attempt++) {
     const g = Trial.start(n), rng = seeded(200 + attempt);
