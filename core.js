@@ -263,7 +263,7 @@ function turned(G, cell, from, dir, events) {
   if (s.legal.length < 2) return;
   if (f) {
     const hit = f.guess.dir === dir;
-    if (G.n !== BATTLE) G.choices.push({ cell, from, dir, hit, legal: s.legal });
+    if (G.n !== BATTLE) G.choices.push({ cell, from, dir, hit, legal: s.legal, why: f.guess.why, sure: f.guess.sure, toward: s.toward.includes(dir), prev: s.hist.at(-1) });
     if (f.memory) G.memory = null;
     G.turns++; G.brain.turns++; G.trail.push(hit);
     if (hit) { G.called++; G.brain.hits++; }

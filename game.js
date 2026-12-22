@@ -177,22 +177,24 @@ function react(e, P = G) {
   }
   if (e.type === 'trap') {
     save.traps = (save.traps || 0) + 1;
-    if (!B || save.traps < 4) say(save.traps < 4 ? 'Dodge the red alert to create an echo!' : any(LINES.trap));
-    if (e.memory) { G.focus = 1.05; say('Change your exit for +1 skill!'); }
+    const pct = Math.round((e.guess?.sure ?? .5) * 100), dirWord = NAMES[e.guess.dir].toUpperCase(), arrow = '↑→↓←'[e.guess.dir];
+    if (e.memory) { G.focus = 1.05; say(`I remember you went ${dirWord} ${arrow}. Go the other way for +1 skill!`); }
+    else if (!B) say(save.traps < 4 ? `AI predicts ${dirWord} ${arrow} (${pct}%). Turn the other way to send an echo!` : `Predicting ${dirWord} ${arrow} (${pct}% sure) — ${any(LINES.trap)}`);
+    else if (save.traps < 4) say(`AI predicts ${dirWord} ${arrow}. Dodge it to charge Send!`);
     beep(1175, .09); beep(880, .13, .09);
   }
   if (e.type === 'echo') {
     float(e.bonus ? 'Loop broken! +1 skill' : 'Echo sent!', x, y);
     ring(x, y, '#65ffe4', 2.1);
-    if (e.bonus) say('You broke the pattern. Your echo took the bait!');
-    else say(P.echoes === 1 ? 'Your phone is chasing the echo. Slip away!' : any(LINES.dodge));
+    if (e.bonus) say('Pattern broken! Echo sent +1 skill — updating model...');
+    else say(P.echoes === 1 ? 'Outsmarted! Phone is chasing your echo. Slip away!' : `Fooled me! Updating your turn model...`);
     [659, 988, 1319].forEach((f, i) => beep(f, .28, i * .065, 'sine', .075));
   }
   if (e.type === 'dodge' && e.rare) {
     const odds = Math.max(1, Math.round(e.odds * 100));
     save.rares = (save.rares || 0) + 1;
     if (!P.echo || P.echo.age > 0) {
-      if (!B) say(save.rares < 4 ? 'You surprised the Feed. Speed boost!' : any(LINES.dodge));
+      if (!B) say(save.rares < 4 ? `Only ${odds}% expected! You surprised the AI — speed boost!` : `Only ${odds}% chance! ${any(LINES.dodge)}`);
       float(`Boost! ${odds}%`, x, y);
       beep(700, .06); beep(1050, .12, .06); beep(1400, .16, .12);
       ring(x, y, '#7ff5e4', 2.2);
@@ -200,7 +202,7 @@ function react(e, P = G) {
   }
   if (e.type === 'caughtTurn') {
     if (e.trap.group) say('One group chat and you stopped running.');
-    else if (!B) say(G.brain.turns < 4 || !e.trap.guess.why ? `It guessed you would go ${NAMES[e.trap.guess.dir]}.` : TELL[e.trap.guess.why](e.trap.guess.dir, e.trap.s));
+    else if (!B) say(G.brain.turns < 4 || !e.trap.guess.why ? `Called it! You went ${NAMES[e.trap.guess.dir].toUpperCase()} ${'↑→↓←'[e.trap.guess.dir]} just like I predicted.` : `Called it! ${TELL[e.trap.guess.why](e.trap.guess.dir, e.trap.s)}`);
     float('Stuck scrolling!', x, y); shake(); beep(220, .25, 0, 'sawtooth', .1); navigator.vibrate?.(120);
   }
   if (e.type === 'slipper') { fx.push({ x: e.from[0], y: e.from[1], x0: x, y0: y, slipper: true, t: 0 }); shake(); beep(500, .1, 0, 'square', .06); beep(160, .2, .12, 'square', .08); }
@@ -256,35 +258,50 @@ function finish() {
     : G.mode === 'custom' ? 'Play again' : n >= lastLevel ? 'Dive deeper' : `Next · ${NIGHTS[n+1].name}`;
   $('again').focus();
 }
-// Draw the actual exits at the remembered junction, with the old move in pink.
+// Draw the remembered fork clearly: gray arrow = where you came from, pink X = AI trap, green arrow = safe dodge.
 function forkArt(f) {
-  const end = d => `${50 + 43 * DX[d]} ${50 + 43 * DY[d]}`;
-  const lane = (d, color) => `<path d="M50 50L${end(d)}" stroke="${color}" stroke-width="17" stroke-linecap="round"/>`;
+  const end = (d, len = 40) => `${50 + len * DX[d]} ${50 + len * DY[d]}`;
+  const lane = (d, color) => `<path d="M50 50L${end(d)}" stroke="${color}" stroke-width="15" stroke-linecap="round"/>`;
+  const safe = f.legal.filter(d => d !== f.dir);
+  const arrow = (d, color, at, flip = 0) => `<path d="M-6 -6L2 0L-6 6" fill="none" stroke="${color}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" transform="translate(${50 + at * DX[d]} ${50 + at * DY[d]}) rotate(${d * 90 - 90 + flip})"/>`;
   return `<svg viewBox="0 0 100 100" aria-hidden="true">
-    ${lane(back(f.from), '#425484')}
-    ${f.legal.map(d => lane(d, d === f.dir ? '#ff5684' : '#49e4c6')).join('')}
-    <circle cx="50" cy="50" r="11" fill="#121d43" stroke="#ff86aa" stroke-width="4"/>
-    <path d="M43 17L57 31M57 17L43 31" transform="rotate(${f.dir * 90} 50 50)" stroke="#4b0f31" stroke-width="5" stroke-linecap="round"/>
+    ${lane(back(f.from), '#46588a')}
+    ${arrow(back(f.from), '#c8d6ff', 28, 180)}
+    ${f.legal.map(d => lane(d, d === f.dir ? '#ff4d7d' : '#3eeed0')).join('')}
+    ${safe.map(d => arrow(d, '#052b29', 30)).join('')}
+    <circle cx="50" cy="50" r="10" fill="#0d1738" stroke="#ff86aa" stroke-width="3.5"/>
+    <path d="M44 19L56 31M56 19L44 31" transform="rotate(${f.dir * 90} 50 50)" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
   </svg>`;
 }
+function habitReason(f) {
+  const dir = NAMES[f.dir];
+  if (f.why === 'goal') return f.toward ? 'You keep taking the shortest path to pages.' : 'You keep dodging the short path — the AI spotted that too.';
+  if (f.why === 'panic') return `When chased, you usually bolt ${dir}.`;
+  if (f.why === 'momentum' && f.prev != null) return `After going ${NAMES[f.prev]}, you usually turn ${dir}.`;
+  if (f.why === 'combo') return `The AI learned your 2-turn combo ending ${dir}.`;
+  if (f.why === 'routine') return `The AI recognized your 3-turn routine ending ${dir}.`;
+  if (f.why === 'corner') return `At corners like this, you tend to turn ${dir}.`;
+  return `The AI locked onto your ${dir} turn for the rematch.`;
+}
 function runReport(fork) {
+  const pct = G.turns ? Math.round(G.called / G.turns * 100) : 0;
+  const meter = `<div class="aiScore"><b>AI predicted ${pct}% of your turns</b><span>${G.called}/${G.turns} turns</span></div>
+    <div class="aiMeter"><b style="width:${pct}%"></b></div>
+    <div class="runStats"><span>${G.echoes} ${G.echoes === 1 ? 'echo' : 'echoes'} sent${G.brokeLoop ? ' · Loop broken' : ''}</span><span>${G.turns - G.called} turns fooled</span></div>`;
   let recap = '';
   if (fork) {
-    const dir = NAMES[fork.dir], options = G.choices.filter(c => c.legal.includes(fork.dir));
-    const used = options.filter(c => c.dir === fork.dir).length;
-    const count = `You chose ${dir} at ${used} of ${options.length} forks where it was open.`;
-    const tip = fork.legal.filter(d => d !== fork.dir).map(d => NAMES[d]).join(' or ');
+    const dir = NAMES[fork.dir].toUpperCase(), arrow = '↑→↓←'[fork.dir];
+    const sure = Math.round((fork.sure ?? .5) * 100);
+    const tip = fork.legal.filter(d => d !== fork.dir).map(d => `${NAMES[d].toUpperCase()} ${'↑→↓←'[d]}`).join(' or ');
     recap = `<div class="fork">${forkArt(fork)}<div>
-      <strong>${fork.hit ? 'I guessed' : 'You chose'} ${dir.toUpperCase()} ${'↑→↓←'[fork.dir]}</strong>
-      <p>${options.length > 1 ? count : 'I’ll guard that exit next time.'}</p>
-      <p class="tip">At the pink ring, go ${tip} for an echo and +1 skill.</p>
+      <strong>${fork.hit ? `AI predicted ${dir} ${arrow} (${sure}%)` : `Rematch trap: ${dir} ${arrow}`}</strong>
+      <p>${habitReason(fork)}</p>
+      <p class="tip">Next try: dodge the pink ring → go ${tip} (+1 skill)</p>
     </div></div>`;
   } else if (G.over === 'caught') {
-    recap = `<p>${G.turns ? 'You got past the fork.' : 'Caught before I could read a turn.'} ${G.charges ? 'Use your skill just before a screen reaches you.' : 'Keep a way out when a screen gets close.'}</p>`;
+    recap = `<div class="fork"><div><strong>${G.turns ? 'Close escape!' : 'Caught early'}</strong><p>${G.charges ? 'Hit Space (skill) right before a guard reaches you.' : 'Watch the pink alerts and turn the other way to send an echo.'}</p></div></div>`;
   }
-  const total = G.turns ? `I read ${G.called} of ${G.turns} ${G.turns === 1 ? 'turn' : 'turns'}` : 'No turns predicted';
-  const echo = `${G.echoes} ${G.echoes === 1 ? 'echo' : 'echoes'}`;
-  return `${recap}<div class="runStats">${total} · ${echo}${G.brokeLoop ? ' · Loop broken' : ''}</div>`;
+  return meter + recap;
 }
 function show(id) {
   for (const s of ['title', 'menu', 'battle', 'game', 'over', 'ranks', 'runners', 'levels', 'dailySetup']) $(s).hidden = s !== id;
@@ -354,27 +371,50 @@ function say(text) {
   spokeAt = time;
 }
 const TAUNTS = [
-  'One video. I promise it’s short.', 'You take the shortcut. I’ll meet you there.',
-  'Still awake? Good.', 'I saved this next one just for you.',
-  'Try a different turn. I dare you.', 'Just checking the time? Sure.'
+  'I am tracking every turn you take.', 'Your habits are showing. Let’s see the next fork.',
+  'Take your favorite shortcut. I’ll beat you there.', 'Every corner feeds my prediction model.',
+  'Try a turn I don’t expect. I dare you.', 'Autopilot makes my job too easy.'
 ];
 function feedFace() {
+  const speaker = $('speaker'), badge = $('aiBadge');
+  const activeForecast = !B && G.forecast && G.traps.includes(G.forecast.trap);
+  const fooled = G.echo != null;
+  speaker.classList.toggle('lock', !!activeForecast && !fooled);
+  speaker.classList.toggle('fooled', fooled);
+  if (B) {
+    badge.textContent = `${B.guards} GUARDS`;
+  } else if (fooled) {
+    badge.textContent = 'FOOLED · CHASING ECHO';
+  } else if (activeForecast) {
+    const d = G.forecast.guess.dir, pct = Math.round(G.forecast.guess.sure * 100);
+    badge.textContent = `NEXT: ${NAMES[d].toUpperCase()} ${'↑→↓←'[d]} · ${pct}%`;
+  } else if (G.turns > 0) {
+    badge.textContent = `READ ${Math.round(G.called / G.turns * 100)}% (${G.called}/${G.turns})`;
+  } else {
+    badge.textContent = 'LEARNING TURNS';
+  }
   if (G && !G.over && (B ? started() && !B.done : G.ready) && time-spokeAt > 4.4) {
     lastTaunt = (lastTaunt + 1) % TAUNTS.length;
     const unclaimed = B?.flags.filter(f => f.owner === null).length;
     say(B ? B.elapsed > 50 ? 'Last ten seconds. Steal one back!' :
       unclaimed ? `${unclaimed} free ${unclaimed === 1 ? 'flag' : 'flags'} left. Can you get there first?` : 'Every flag is taken. Time to steal one.'
-      : G.danger > .4 ? 'Right behind you.' : TAUNTS[lastTaunt]);
+      : G.danger > .4 ? 'Right behind you. Don’t turn on autopilot.' : TAUNTS[lastTaunt]);
     spokeAt = time;
   }
   const c = prepare($('faceArt'),64,64), talking = time-spokeAt < 1.65;
-  const smirk = G.echo != null, tint = smirk ? '#8e80ff' : '#ff4f80';
+  const tint = fooled ? '#59d9d0' : activeForecast ? '#ff2965' : '#ff4f80';
+  const lx = activeForecast ? DX[G.forecast.guess.dir] : Math.sin(time * 3);
+  const ly = activeForecast ? DY[G.forecast.guess.dir] : 0;
   c.translate(0,1.5*Math.sin(time*4));
   box(c,'#050e29',6,2,52,60,14); box(c,tint,9,5,46,54,11);
   box(c,'#33143b',24,8,16,4,3);
-  if (time%3.6 < .11) line(c, INK,4,'M19 30H45');
-  else eye(c,32,29,13,Math.sin(time*3),0,true);
-  line(c,INK,3,smirk ? 'M22 52Q32 40 42 52' : 'M21 46Q31 56 43 45');
+  if (activeForecast) {
+    c.strokeStyle = '#fff3e0aa'; c.lineWidth = 2;
+    c.beginPath(); c.arc(32, 29, 17, 0, 7); c.stroke();
+  }
+  if (time%3.6 < .11 && !activeForecast) line(c, INK,4,'M19 30H45');
+  else eye(c,32,29,13,lx,ly,true);
+  line(c,INK,3,fooled ? 'M22 52Q32 40 42 52' : 'M21 46Q31 56 43 45');
   if(talking) box(c,INK,25,46,14,3+6*Math.abs(Math.sin(time*17)),5);
 }
 function hud() {
