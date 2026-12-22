@@ -3,7 +3,7 @@ const SPAN = 720, TILE = 56; // logical height of the board, and of one square
 const any = list => list[Math.floor(Math.random() * list.length)];
 
 const NIGHTS = [
-  { name: 'Monday', text: 'Collect both pages, then reach your bed. Turn away from red alerts to send a decoy down the route your phone predicted.' },
+  { name: 'Monday', text: 'Grab both pages. Get to bed. Dodge red alerts so your phone chases your echo.' },
   { name: 'Tuesday', text: 'Deeper tonight. It remembers how you ran on Monday.' },
   { name: 'Wednesday', text: 'The tablet does not follow you. It goes where you will be.' },
   { name: 'Thursday', text: 'Power cut. Watch for the glow.' },
@@ -22,9 +22,9 @@ const HEROES = [
   { id: 'kiko', name: 'Kiko', skill: 'Do Not Disturb', text: 'Every screen falls asleep for 3 seconds.', use: 'Do Not Disturb. Run!' },
   { id: 'mochi', name: 'Mochi', skill: 'Zoomies', text: 'Run much faster for a moment. Traps do nothing.', use: 'ZOOMIES!' },
   { id: 'bolt', name: 'Bolt', skill: 'Spam Filter', text: 'Deletes every trap and blocks new ones for 9 seconds.', use: 'Spam blocked. No traps for a while.' },
-  { id: 'nana', name: 'Nana', skill: 'Flying Slipper', text: 'Knocks the closest screen back to where it started.', use: 'No phones at bedtime!' },
+  { id: 'nana', name: 'Nana', skill: 'Flying Slipper', text: 'Send the closest screen home once per night.', use: 'No phones at bedtime!' },
   { id: 'hoot', name: 'Hoot', skill: 'Blink', text: 'Jump five squares ahead, over traps and screens.', use: 'Blink!' },
-  { id: 'boo', name: 'Boo', skill: 'Vanish', text: 'Screens cannot see or catch you for 2 seconds.', use: 'Now you see me...' },
+  { id: 'boo', name: 'Boo', skill: 'Vanish', text: 'Vanish for 3 seconds, once per night.', use: 'Now you see me...' },
 ];
 const heroOf = id => HEROES.find(h => h.id === id);
 const LINES = {
@@ -49,15 +49,15 @@ const nightTitle = () => B ? `Round ${B.round}` : G.mode === 'daily' ? 'Daily ma
 let G = null, B = null, net = null, time = 0, fx = [], floats = [], base = null, held = [];
 
 /* ---------- flow ---------- */
-function start(mode, n) {
+function start(mode, n, retrySeed) {
   B = null;
-  const seed = mode === 'daily' ? +today().replaceAll('-', '') : Math.floor(Math.random() * 2 ** 31);
+  const seed = mode === 'daily' ? +today().replaceAll('-', '') : retrySeed ?? Math.floor(Math.random() * 2 ** 31);
   G = newNight(n, seed, mode === 'daily' ? newBrain() : save.brain, mode === 'daily' ? 'kiko' : save.hero); // daily: same runner and a Feed with no memory, fair for everyone
-  Object.assign(G, { mode, ready: false, zone: 0, beat: 0, danger: 0, ending: 0, closeCall: false });
+  Object.assign(G, { mode, seed, ready: false, zone: 0, beat: 0, danger: 0, ending: 0, closeCall: false });
   enterGame();
   $('timer').textContent = '0s';
   $('cardTitle').textContent = nightTitle();
-  $('cardText').textContent = mode === 'daily' ? 'Everyone gets this maze today, and everyone runs as Kiko. How fast can you get to bed?' : n < 5 ? NIGHTS[n].text : 'You should be asleep. It gets faster every night.';
+  $('cardText').textContent = mode === 'daily' ? 'Grab three pages and get to bed. Dodge red alerts to send your echo.' : n < 5 ? NIGHTS[n].text : 'You should be asleep. It gets faster every night.';
   $('cardGo').textContent = matchMedia('(pointer:coarse)').matches ? 'Swipe or tap an arrow to run' : 'Press an arrow key to run';
 }
 function enterGame() {
@@ -70,7 +70,14 @@ function enterGame() {
 function steer(dir, who = B?.me) {
   if (!G || G.over) return;
   if (B) return battleSteer(who, dir);
-  if (!G.ready) { G.ready = true; $('card').className = 'gone'; }
+  if (!G.ready) {
+    if (!exits(G.m, G.me.cell).includes(dir)) {
+      $('cardGo').textContent = 'Open paths  ' + exits(G.m, G.me.cell).map(d => '↑→↓←'[d]).join('   ');
+      return;
+    }
+    G.ready = true; $('card').className = 'gone';
+    say('Grab the gold pages, then get to bed.');
+  }
   press(G, dir);
 }
 function skill(who = B?.me) {
@@ -94,23 +101,34 @@ const TELL = {
 };
 function react(e, P = G) {
   const [x, y] = spot(P.me);
-  if (e.type === 'trap') { save.traps = (save.traps || 0) + 1; if (!B || save.traps < 4) say(save.traps < 4 ? 'Dodge the red alert to create an echo!' : any(LINES.trap)); beep(1200, .05); beep(1500, .08, .06); }
+  if (e.type === 'trap' && !B && G.n === 0 && !G.sawFork) {
+    G.sawFork = true;
+    G.focus = 1.15;
+  }
+  if (e.type === 'trap') {
+    save.traps = (save.traps || 0) + 1;
+    if (!B || save.traps < 4) say(save.traps < 4 ? 'Dodge the red alert to create an echo!' : any(LINES.trap));
+    beep(1175, .09); beep(880, .13, .09);
+  }
   if (e.type === 'echo') {
-    float('ECHO!', x, y);
+    float('Echo sent!', x, y);
     ring(x, y, '#65ffe4', 2.1);
     if (!B || !B.local) say(P.echoes === 1 ? 'Your phone is chasing the echo. Slip away!' : any(LINES.dodge));
     [659, 988, 1319].forEach((f, i) => beep(f, .28, i * .065, 'sine', .075));
   }
-  if (e.type === 'dodge') {
+  if (e.type === 'dodge' && e.rare) {
     const odds = Math.max(1, Math.round(e.odds * 100));
-    if (e.rare) save.rares = (save.rares || 0) + 1;
-    if (!B) say(e.rare && save.rares < 4 ? `Rare turn! The Feed gave it ${odds}%. Surprise it and you run faster.` : any(LINES.dodge));
-    float(e.rare ? `Rare turn! ${odds}%` : 'Dodged!', x, y); beep(700, .06); beep(1050, .12, .06); if (e.rare) beep(1400, .16, .12);
-    ring(x, y, e.rare ? '#7ff5e4' : '#8fe3a4', e.rare ? 2.2 : 1.4);
+    save.rares = (save.rares || 0) + 1;
+    if (!P.echo || P.echo.age > 0) {
+      if (!B) say(save.rares < 4 ? 'You surprised the Feed. Speed boost!' : any(LINES.dodge));
+      float(`Boost! ${odds}%`, x, y);
+      beep(700, .06); beep(1050, .12, .06); beep(1400, .16, .12);
+      ring(x, y, '#7ff5e4', 2.2);
+    }
   }
   if (e.type === 'caughtTurn') {
     if (!B) say(G.brain.turns < 4 || !e.trap.guess.why ? `It guessed you would go ${NAMES[e.trap.guess.dir]}.` : TELL[e.trap.guess.why](e.trap.guess.dir, e.trap.s));
-    float('Scrolling...', x, y); shake(); beep(220, .25, 0, 'sawtooth', .1); navigator.vibrate?.(120);
+    float('Stuck scrolling!', x, y); shake(); beep(220, .25, 0, 'sawtooth', .1); navigator.vibrate?.(120);
   }
   if (e.type === 'slipper') { fx.push({ x: e.from[0], y: e.from[1], x0: x, y0: y, slipper: true, t: 0 }); shake(); beep(500, .1, 0, 'square', .06); beep(160, .2, .12, 'square', .08); }
   if (e.type === 'page') { float('Got it!', x, y); ring(x, y, '#ffc857', 2); beep(523, .08); beep(784, .14, .08); if (!B) say(any(LINES.page)); }
@@ -121,7 +139,7 @@ function react(e, P = G) {
   }
   if (e.type === 'locked') say('Homework first. Then bed.');
   if (e.type === 'caught') {
-    G.ending = 2.5; shake(); beep(180, .3, 0, 'sawtooth', .14); beep(90, .7, .2, 'sawtooth', .14); navigator.vibrate?.(300);
+    G.ending = 1.55; shake(); beep(180, .3, 0, 'sawtooth', .14); beep(90, .7, .2, 'sawtooth', .14); navigator.vibrate?.(300);
     $('posts').innerHTML = [...POSTS].sort(() => Math.random() - .5).map((p, i) => `<article><b>@${USERS[i % USERS.length]}</b><div style="background:${COLORS[i % 5]}">${p}</div><span>♥ ${Math.floor(Math.random() * 900) + 10}K</span></article>`).join('');
   }
   if (e.type === 'bed') { G.ending = 1; [523, 659, 784, 1047].forEach((f, i) => beep(f, .25, i * .11)); for (let i = 0; i < 3; i++) ring(x, y, '#ffc857', 3 + i * 3); }
@@ -145,7 +163,7 @@ function finish() {
   }
   G.joined = joined;
   const next = won && G.mode !== 'daily';
-  G.next = [next && n >= 4 ? 'overtime' : G.mode, next ? n + 1 : n];
+  G.next = [next && n >= 4 ? 'overtime' : G.mode, next ? n + 1 : n, won ? undefined : G.seed];
   $('overNight').textContent = nightTitle();
   $('overTitle').textContent = any(LINES[won ? 'bed' : 'caught']);
   $('overStars').textContent = '★'.repeat(got) + '☆'.repeat(3 - got);
@@ -159,8 +177,9 @@ function finish() {
   $('read').innerHTML = G.turns
     ? `The Feed guessed ${G.called} of your ${G.turns} turns<i style="--p:${Math.round(G.called / G.turns * 100)}%"></i>${habit()}`
     : 'The Feed learns your turns as you run. Do not let it know you too well.';
-  if (G.echoes) $('read').innerHTML += `<p>Echoes sent &nbsp; <b>×${G.echoes}</b></p>`;
-  if (G.rarest < 1) $('read').innerHTML += `<p>Rarest turn: ${Math.max(1, Math.round(G.rarest * 100))}% chance</p>`;
+  $('read').innerHTML += `<p>${G.echoes} ${G.echoes === 1 ? 'echo' : 'echoes'} sent &nbsp; · &nbsp; ${G.hits} ${G.hits === 1 ? 'alert opened' : 'alerts opened'}</p>`;
+
+  if (!won && G.mode !== 'daily') $('read').innerHTML += '<p>Retry the same maze. Your phone remembers.</p>';
   $('home').textContent = 'All nights'; $('again').disabled = false;
   $('again').textContent = !won ? 'One more try' : G.mode === 'daily' ? 'Beat that time' : n === 4 ? 'You beat the week. Overtime?' : n > 4 ? 'One more night' : `On to ${NIGHTS[n + 1].name}`;
   $('again').focus();
@@ -217,12 +236,12 @@ function menu() {
   $('dailyInfo').textContent = save.daily?.day === today() ? `Best: ${save.daily.best.toFixed(1)}s` : 'New every day';
 }
 function describe() { const h = heroOf(save.hero); $('heroText').innerHTML = `<b>${h.skill}.</b> ${h.text}`; }
-function say(text) { $('say').textContent = text; }
+function say(text) { if ($('say').textContent !== text) $('say').textContent = text; }
 function hud() {
   if (B) return battleHud();
   const total = G.rules.pages;
   $('nightName').textContent = nightTitle();
-  $('objective').textContent = G.pages.size ? `Homework ${total - G.pages.size}/${total} · ${metres(place(G.m, G.me)[1])} m` : 'Get to bed!';
+  $('objective').textContent = G.pages.size ? `Pages ${total - G.pages.size}/${total} · ${metres(place(G.m, G.me)[1])}m` : 'Get to bed!';
   $('objective').className = G.pages.size ? '' : 'go';
   const { skill } = heroOf(G.hero);
   $('skill').disabled = !G.charges;
@@ -272,10 +291,43 @@ function drawMaze(scale) { // walls never change, so draw them once per size
   const c = b.getContext('2d'); c.scale(scale, scale);
   for (let y = 0; y < m.deep; y++) { c.fillStyle = tint('floor', y); c.fillRect(0, y * TILE - .5, m.size * TILE, TILE + 1); }
   const each = f => m.open.forEach((open, i) => f(open, i % m.size, Math.floor(i / m.size), i));
-  each((open, x, y) => { if (open && (x + y) % 2) { c.fillStyle = '#ffffff08'; c.fillRect(x * TILE, y * TILE, TILE, TILE); } });
-  each((open, x, y) => { if (!open) { c.fillStyle = tint('side', y); c.fillRect(x * TILE - .5, y * TILE, TILE + 1, TILE * 1.22); } });
-  each((open, x, y) => { if (!open) { c.fillStyle = tint('wall', y); c.fillRect(x * TILE - .5, y * TILE - .5, TILE + 1, TILE + 1); } });
-  each((open, x, y, i) => { if (!open && (i * 7919 + m.size) % 5 < 2) sprite(c, x, y, TILE, PROPS[ZONES[zoneAt(y)].props[(i * 31) % 4]], .86); });
+  const rand = seeded(m.size * m.deep), u = TILE;
+  // Dark navigable channels, rounded raised reefs with a bright top lip.
+  c.fillStyle = '#02103752'; c.fillRect(0, 0, m.size * u, m.deep * u);
+  each((open, x, y) => {
+    if (!open) return;
+    for (let k = 0; k < 4; k++) dot(c, '#bdeaff24', (x + rand()) * u, (y + rand()) * u, rand() * 1.8);
+    if (!(x % 2 && y % 2)) return;
+    dot(c, '#bffaff2a', (x+.5)*u, (y+.5)*u, 3.2);
+  });
+  for (const layer of [0,1,2,3]) each((open, x, y, i) => {
+    if (open) return;
+    const wall = d => x + DX[d] >= 0 && x + DX[d] < m.size && m.open[step(m, i, d)] === false;
+    const left = wall(3), up = wall(0), right = wall(1), down = wall(2);
+    const k = layer === 0 ? -1 : 2, h = [10,6,-1,3][layer];
+    const X = x*u + (left ? -.6 : k), Y = y*u + (up ? -.6 : k+h);
+    const R = (x+1)*u + (right ? .6 : -k), D = (y+1)*u + (down ? .6 : -k + h);
+    const color = ['#04112cbd', tint('side', y), blend(tint('wall',y),'#c0fcff',.52), tint('wall',y)][layer];
+    box(c, color, X,Y,R-X,D-Y,[left||up?0:15,right||up?0:15,right||down?0:15,left||down?0:15]);
+  });
+  each((open, x, y, i) => {
+    if (open) return;
+    c.save(); c.translate(x*u,y*u);
+    for (let j = 0; j < 4; j++) {
+      const a = 10 + rand()*36, b = 10 + rand()*36, s = 1.6 + rand()*3.4;
+      dot(c, '#dafdff35', a, b+1.7, s); dot(c, '#1029453d', a, b, s);
+    }
+    const z = zoneAt(y), choice = rand();
+    if (choice < .13) ocean.fan(c, 28, 49, 34, z > 1 ? '#ff8dc7' : '#ff9487');
+    else if (choice < .24) {
+      for (const a of [15,27,38]) ocean.kelp(c, a,48, 23 + rand()*21, z > 1 ? '#afa6ff' : '#5deab6', rand()*10-6);
+    } else if (choice < .31) {
+      c.translate(26,27); c.rotate(rand()*3);
+      c.fillStyle = '#ffa670'; c.fill(new Path2D('M0 -19L5 -6L19 -6L8 3L12 16L0 9L-12 16L-8 3L-19 -6L-5 -6Z'));
+      dot(c,'#ffdba7', 0,0,3);
+    } else if (choice < .40 && !m.open[i+1]) sprite(c,0,0,u, PROPS[ZONES[z].props[Math.floor(rand()*4)]], .78);
+    c.restore();
+  });
   return b;
 }
 function eye(c, x, y, r, lx, ly, angry) {
@@ -367,11 +419,16 @@ function portrait(canvas, id, locked) {
 }
 const drawPage = c => {
   c.translate(32, 32 + Math.sin(time * 4) * 3); c.rotate(-.1);
-  dot(c, '#ffc85740', 0, 0, 32); box(c, '#ffc857', -17, -20, 34, 40, 3);
+  ocean.glow(c, 0, 0, 55, '#ffcb3a99');
+  box(c, '#412532', -20, -23, 40, 46, 6);
+  box(c, '#ffcb49', -17, -20, 34, 40, 4);
+  line(c,'#fff2ad',3,'M-14 14V-17H13');
+  const spark = 5 + Math.sin(time * 6)*3;
+  line(c, '#fff9cc', 3, `M18 ${-19-spark}v${spark*2}M${18-spark} -19h${spark*2}`);
   c.fillStyle = '#8a5b00'; for (const [y, w] of [[-12, 24], [-4, 24], [4, 24], [12, 14]]) c.fillRect(-12, y, w, 3);
 };
 const drawTrap = t => c => {
-  const s = Math.max(.01, Math.min(1, (5 - t.left) * 7, t.left * 3));
+  const s = Math.max(.01, Math.min(1, .58 + (5 - t.left) * 7, t.left * 3));
   c.translate(32, 32); c.scale(s, s); c.rotate(Math.sin(time * 14) * .09);
   dot(c, '#ff3d6e33', 0, 0, 36); box(c, '#14060c', -29, -21, 58, 42, 11); box(c, '#ff3d6e', -26, -18, 52, 36, 9);
   box(c, '#fff3e0', -19, -11, 16, 22, 4); box(c, '#fff3e0', 2, -10, 18, 5, 2); box(c, '#ffb3c6', 2, 1, 13, 5, 2); dot(c, '#ffc857', 25, -18, 9);
@@ -394,6 +451,11 @@ function drawView(c, left, width, P) { // what one runner sees; the camera follo
   const at = i => [i % m.size, Math.floor(i / m.size)], ready = !P.pages.size, [bx, by] = at(P.bed);
   c.save(); c.beginPath(); c.rect(left, 0, width, SPAN); c.clip(); c.translate(left - ox, -oy);
   c.drawImage(base, 0, 0, m.size * tile, m.deep * tile);
+  for (let i = 0; i < 9; i++) {
+    const x = (i*123 + time*26) % (m.size * tile + 64) - 32;
+    const y = 96 + i*117 + Math.sin(i + time*1.8) * 9;
+    ocean.fish(c, x, y, .7, '#04183f57', time + i);
+  }
   for (let i = 0; i < 16; i++) { // bubbles, always rising
     const x = ox + (i * 137 + Math.sin(time + i) * 14 + 14) % width, y = oy + SPAN - ((i * 211 + time * (30 + i * 4) + oy) % SPAN);
     c.globalAlpha = .28; c.strokeStyle = '#d8f3ff'; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 3 + i % 4 * 2, 0, 7); c.stroke();
@@ -407,9 +469,17 @@ function drawView(c, left, width, P) { // what one runner sees; the camera follo
     if (t.junction == null) continue;
     const [x, y] = at(t.junction), [a, b] = at(t.cell);
     c.save(); c.translate((x + .5) * tile, (y + .5) * tile);
+    if (P.focus > 0 && P.forecast?.trap === t) {
+      for (const d of P.forecast.s.legal) {
+        if (d === t.guess.dir) continue;
+        c.save(); c.rotate(d * Math.PI / 2 - Math.PI / 2);
+        c.translate(tile * .77 + Math.sin(time * 9) * 5, 0);
+        for (const u of [-14, 2]) line(c, '#65ffe4', 7, `M${u} -11l11 11 -11 11`);
+        c.restore();
+      }
+    }
     c.rotate(Math.atan2(b - y, a - x));
-    c.translate(4 * Math.sin(time * 10), 0);
-    for (const u of [-14, 2]) line(c, '#ff6886', 7, `M${u} -11l11 11 -11 11`);
+    line(c, '#ff6886', 5, 'M12 -9L28 9M12 9L28 -9');
     c.restore();
   }
   if (P.echo) {
@@ -422,9 +492,11 @@ function drawView(c, left, width, P) { // what one runner sees; the camera follo
       const [a, b] = at(j); c.lineTo((a + .5) * tile, (b + .5) * tile);
     }
     c.lineTo((x + .5) * tile, (y + .5) * tile); c.stroke();
-    c.globalCompositeOperation = 'lighter'; c.globalAlpha = .65;
+    c.globalAlpha = .63;
     dot(c, '#2de9cf77', (x + .5) * tile, (y + .5) * tile, 34);
     sprite(c, x, y, tile, drawRunner(P.hero, e.dir, true, false), 1.16);
+    c.globalAlpha = .88; c.strokeStyle = '#63ffe2'; c.lineWidth = 3;
+    c.beginPath(); c.arc((x+.5)*tile,(y+.5)*tile,31,0,7); c.stroke();
     c.restore();
   }
   for (const t of P.traps) sprite(c, ...at(t.cell), tile, drawTrap(t));
@@ -468,13 +540,18 @@ function drawView(c, left, width, P) { // what one runner sees; the camera follo
     c.save(); c.translate(X, Y); c.rotate(Math.atan2(gy - Y, gx - X)); c.translate(Math.sin(time * 6) * 4, 0);
     dot(c, INK, 0, 0, 25); c.fillStyle = '#ffc857'; c.fill(new Path2D('M18 0L-8 -15L-2 0L-8 15z')); c.restore();
   }
-  drawMap(c, width, P, at);
+  // Keep overlays out of the runner's way at the top corners.
+  const sx = (px + .5) * tile - ox, sy = (py + .5) * tile - oy;
+  drawMap(c, width, P, at, sx > width - m.size * 5 - 60 && sy < m.deep * 5 + 60);
   if (B?.local) {
+    c.save();
+    if (sx < 235 && sy < 120) c.translate(0, SPAN - 84);
     c.textAlign = 'left'; c.font = '700 21px "Trebuchet MS",sans-serif';
     const n = Math.floor(P.charges), total = G.rules.pages;
     box(c, '#0e1226cc', 10, 10, 190, 64, 10); box(c, TEAM[P.id], 10, 10, 6, 64, 3);
     c.fillStyle = '#fff3e0'; c.fillText(P.pages.size ? `Homework ${total - P.pages.size}/${total}` : 'Get to bed!', 26, 36);
     c.fillStyle = n ? '#ffc857' : '#a9b1d6'; c.fillText(n ? `${P.id ? 'Enter' : 'Space'}: Send x${n}` : `Send: ${P.charges * 2}/2 rare`, 26, 63);
+    c.restore();
   }
   if (B && P.over) {
     box(c, '#0e1226cc', width / 2 - 130, SPAN / 2 - 34, 260, 68, 14); c.textAlign = 'center'; c.font = '700 34px "Trebuchet MS",sans-serif';
@@ -485,17 +562,34 @@ function drawView(c, left, width, P) { // what one runner sees; the camera follo
 function drawPlayer(c, P) {
   const tile = TILE, [px, py] = spot(P.me), X = (px + .5) * tile, Y = (py + .5) * tile, moving = P.me.dir !== null, full = c.globalAlpha;
   if (B) { c.strokeStyle = TEAM[P.id]; c.lineWidth = 4; c.beginPath(); c.ellipse(X, Y + tile * .42, tile * .42, tile * .16, 0, 0, 7); c.stroke(); }
-  if (P.slow > 0) { c.strokeStyle = '#ff3d6e'; c.lineWidth = 5; c.beginPath(); c.arc(X, Y, tile * .75, -1.57, -1.57 + 6.28 * P.slow / 1.4); c.stroke(); }
+  if (!B) {
+    ocean.glow(c, X, Y, 60, '#4dffe656');
+    c.fillStyle = '#08163292'; c.beginPath(); c.ellipse(X,Y+tile*.44,21,7,0,0,7); c.fill();
+  }
+  if (P.slow > 0) {
+    // A tiny feed keeps scrolling while the runner is distracted.
+    c.save(); c.translate(X + 24, Y - 13);
+    box(c, '#090b26', -14, -24, 28, 48, 6);
+    c.beginPath(); c.roundRect(-11, -20, 22, 40, 4); c.clip();
+    const pos = (1.4 - P.slow) * 6;
+    for (let i = 0; i < 4; i++) {
+      const y = -20 + (i - pos % 1) * 18;
+      box(c, COLORS[(Math.floor(pos) + i) % COLORS.length], -11, y, 22, 16, 3);
+      box(c, '#fff6e6', -8, y+4, 7, 7, 3); box(c, '#fff6e6', 1, y+5, 7, 2, 1);
+    }
+    c.restore();
+    c.strokeStyle = '#ff3d6e'; c.lineWidth = 5; c.beginPath(); c.arc(X, Y, tile * .75, -1.57, -1.57 + 6.28 * P.slow / 1.4); c.stroke(); }
   if (P.filter > 0) { c.strokeStyle = '#7ad7f0'; c.lineWidth = 4; c.globalAlpha = full * Math.min(1, P.filter); c.beginPath(); c.arc(X, Y, tile * .8, 0, 7); c.stroke(); }
   const runner = drawRunner(P.hero, P.facing ?? 2, moving, P.slow > 0);
   if ((P.fast > 0 || P.boost > 0) && moving) for (const k of [.9, .45]) { c.globalAlpha = full * (.5 - k * .35); sprite(c, px - DX[P.me.dir] * k, py - DY[P.me.dir] * k, tile, runner, 1.25); }
   c.globalAlpha = full * (P.hidden > 0 ? .4 : 1);
   sprite(c, px, py, tile, runner, 1.25); c.globalAlpha = full;
 }
-function drawMap(c, width, P, at) { // the whole dive at a glance; walls stay a secret
-  const { m } = G, k = 5, w = m.size * k, h = m.deep * k, left = width - w - 12, top = 12;
+function drawMap(c, width, P, at, lower) { // the whole dive at a glance
+  const { m } = G, k = 5, w = m.size * k, h = m.deep * k, left = width - w - 12, top = lower ? SPAN - h - 12 : 12;
   c.globalAlpha = .85; box(c, '#0e1226', left - 3, top - 3, w + 6, h + 6, 6);
-  for (let y = 0; y < m.deep; y++) { c.fillStyle = tint('side', y); c.fillRect(left, top + y * k, w, k + .5); }
+  c.fillStyle = '#334778';
+  m.open.forEach((open, i) => { if (open) c.fillRect(left + (i % m.size) * k, top + Math.floor(i / m.size) * k, k+.2, k+.2); });
   c.globalAlpha = 1;
   const mark = ([x, y], color, r) => { dot(c, INK, left + (x + .5) * k, top + (y + .5) * k, r + 1.5); dot(c, color, left + (x + .5) * k, top + (y + .5) * k, r); };
   for (const p of P.pages) mark(at(p), '#ffc857', 3);
@@ -505,19 +599,39 @@ function drawMap(c, width, P, at) { // the whole dive at a glance; walls stay a 
   if (P.echo) mark(spot(P.echo), '#66ffe2', 3);
   mark(spot(P.me), '#ffffff', 4 + Math.sin(time * 6));
 }
-function drawStrip() { // the whole game in one picture
-  const c = prepare($('hero'), 420, 130), x = ((time * .9) % 7) - .6;
-  box(c, '#2b3160', 0, 30, 420, 80, 14);
-  sprite(c, 4.85, .5, 70, PROPS.bed);
-  if (x < 2.6) sprite(c, 2.7, .5, 70, drawPage, .8);
-  if (x < 4.8) sprite(c, x, .5, 70, drawRunner(save.hero, 1, true, false), 1.15);
-  sprite(c, Math.min(x - 1.5, 3.6), .45, 70, drawPhone('phone', 1, 0, x > 5.4), 1.15);
+function drawStrip() {
+  // One repeating example of the fork. The screen follows the echo, not the runner.
+  const c = prepare($('hero'), 420, 160), t = time % 5;
+  const x = Math.min(182, 18 + t * 104), split = Math.max(0, t - 164 / 104);
+  const smooth = Math.min(1, split / 1.65);
+  c.globalAlpha = Math.max(0, Math.min(1, (5 - t) * 3, t * 5));
+  const a = c.globalAlpha;
+  for (const [dy,col] of [[6,'#051238'],[0,'#2567a2'],[3,'#103065']]) {
+    for (const sy of [-1,1]) line(c,col,dy===3?58:66,`M-35 ${80+dy}H157Q185 ${80+dy} 201 ${80+dy+sy*18}L224 ${80+dy+sy*32}H460`);
+  }
+  c.setLineDash([5,11]); c.lineDashOffset = -time * 32;
+  line(c,split ? '#63ffe2' : '#ff6586',3,'M168 80Q185 80 201 62L224 48H405'); c.setLineDash([]);
+  sprite(c, 354 / 58 - .5, 112 / 58 - .5, 58, PROPS.bed);
+  const actor = (X, Y, draw, s) => { c.save(); c.translate(X,Y); c.scale(s/64,s/64); c.translate(-32,-32); draw(c); c.restore(); };
+  if (!split) actor(264,48,drawTrap({left:3}),54);
+  if (split) {
+    const ex = Math.min(389, x + 107 * split), ey = 80 - 32 * Math.min(1, split * 2.4);
+    c.globalAlpha = a * .75; c.globalCompositeOperation = 'lighter';
+    dot(c,'#37eac875',ex,ey,29); actor(ex,ey,drawRunner(save.hero,1,true,false),65);
+    c.globalAlpha = a; c.globalCompositeOperation = 'source-over';
+  }
+  if (smooth < .47) actor(284,112,drawPage,47);
+  if (smooth < 1) actor(x + 168 * smooth,80 + 32 * Math.min(1,split*2.4),drawRunner(save.hero,1,true,false),71);
+  else { c.font = 'bold 22px sans-serif'; c.fillStyle = '#fff'; c.fillText('z Z', 336,82); }
+  actor(Math.min(314,t*98-64),80 - 32 * Math.min(1,Math.max(0,t-2.4)*2),drawPhone('phone',1,0,false),63);
+  c.globalAlpha=1;
 }
 
 /* ---------- loop and input ---------- */
 let last = 0;
 function frame(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now; time += dt; requestAnimationFrame(frame); // rAF stops in hidden tabs, so the game pauses too
+  ocean.render(time);
   if (!$('title').hidden) drawStrip();
   if (!$('battle').hidden) { portrait($('pick1').firstElementChild, save.battleHero, false); portrait($('pick2').firstElementChild, rivalHero, false); }
   if (!$('menu').hidden) HEROES.forEach((h, i) => portrait($('heroes').children[i].firstChild, h.id, i > 0 && !save.stars[i - 1]));
@@ -529,9 +643,9 @@ function update(dt) {
   if (B) return updateBattle(dt);
   if (G.over) {
     G.ending -= dt;
-    if (G.over === 'caught' && G.ending <= 2) {
+    if (G.over === 'caught' && G.ending <= 1.3) {
       $('scroll').hidden = false;
-      const m = Math.round(180 * Math.min(1, (2 - G.ending) / 1.7)); // midnight to 3 AM
+      const m = Math.round(180 * Math.min(1, (1.3 - G.ending) / 1.15)); // midnight to 3 AM
       $('scrollClock').textContent = `${Math.floor(m / 60) || 12}:${String(m % 60).padStart(2, '0')} AM`;
     }
     if (G.ending <= 0) finish();
@@ -539,7 +653,12 @@ function update(dt) {
   }
   if (!G.ready) return;
   if (held.length) press(G, held.at(-1));
-  tick(G, dt).forEach(e => react(e));
+  // Give beginners time to read the first fork. Slow every actor together.
+  const focus = G.focus > 0 && G.traps.includes(G.forecast?.trap);
+  if (G.focus > 0) G.focus -= dt;
+  tick(G, focus ? dt * .16 : dt).forEach(e => react(e));
+  if (G.focus > 0 && G.traps.includes(G.forecast?.trap)) say('Go with the green arrows to send an echo!');
+  else if (focus && G.traps.includes(G.forecast?.trap)) say('Dodge red alerts to send an echo.');
   $('timer').textContent = `${Math.floor(G.time)}s`;
   hud(); mood(G, dt, G.foes);
 }
@@ -552,7 +671,7 @@ function mood(P, dt, hunting) { // heartbeat, close calls, and a word when the w
   else if (P.closeCall && gap > 2.2) { P.closeCall = false; if (P.stun <= 0) float('Close call!', x, y); }
 }
 
-$('daily').onclick = () => start('daily', 2);
+$('quickDaily').onclick = $('daily').onclick = () => start('daily', 2);
 $('overtime').onclick = () => start('overtime', 5);
 $('again').onclick = () => B ? battleAgain() : start(...G.next);
 $('home').onclick = $('quit').onclick = () => { if (B) return openLobby(); G = null; show('menu'); };

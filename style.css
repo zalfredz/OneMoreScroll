@@ -119,3 +119,89 @@ main>#audioControls{position:absolute;right:18px;top:12px;z-index:3}
   #game #audioControls{gap:3px;flex:none}
 }
 #sea{position:fixed;inset:0;pointer-events:none;width:100%;height:100%;z-index:-1}
+
+body{font-family:"Trebuchet MS","Segoe UI",sans-serif;background:#071638}
+body[data-screen=game] #sea{opacity:.48}
+#title{gap:12px;max-width:540px}
+#title h1{filter:drop-shadow(0 9px 0 #00163840)}
+#title h1 img{width:min(90vw,57dvh,520px)}
+#hero{aspect-ratio:420/160;width:min(91vw,59dvh,490px);filter:drop-shadow(0 9px 10px #02082240);mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent)}
+.lead{font-size:clamp(16px,2.6dvh,21px);color:#d2f4ff;text-shadow:0 2px 5px #001436;margin:0 0 8px}
+.lead b{color:white;font-size:1.12em}
+#title .big{width:min(82vw,325px);font-weight:800;border-radius:20px}
+button{background:linear-gradient(#243967,#152652);border-color:#465c96;box-shadow:0 4px 0 #050e2f;transition:filter .12s,transform .12s}
+button:hover:not(:disabled){filter:brightness(1.12)}
+button.quiet{background:transparent;box-shadow:none;color:#bfd0ed}
+.primary,#title .primary{background:linear-gradient(#ffe78c,#ffbe3a 75%);box-shadow:0 5px 0 #c47422,0 9px 0 #071435,0 14px 22px #05133255;border:3px solid #fff1ac;font-weight:800}
+#title .primary{font-size:25px;letter-spacing:.5px;padding:10px}
+#quickDaily{font-size:17px;min-height:44px;padding:8px;border-color:#71e7ff;background:#142b5c;margin-top:4px;color:#b5f6ff}
+#menu,#battle,#over{background:linear-gradient(165deg,#102756fa,#090d2bf7);border:2px solid #6ecfff66;border-radius:26px;box-shadow:0 14px 45px #020a2959,inset 0 2px 0 #65d6ff30;padding:22px;max-width:530px}
+#menu{gap:12px}
+#heroes [aria-pressed=true]{background:linear-gradient(#164d72,#162753);border-color:#63f9ea;box-shadow:0 3px 0 #128b9b;color:#73fff3}
+#menu #heroText{min-height:2.8em}
+#menu #play{margin:2px 0 4px}
+#nights button:not(:disabled){background:#2c447b;border-color:#597ac1}
+#nights button:disabled,#heroes button{opacity:1}
+#nights button:disabled{color:#9aafd3;background:#152248;border-color:#293964}
+#nights button:disabled span{color:#6f81a5}
+#stage{box-shadow:0 0 0 3px #368cb6,0 0 0 7px #071432,0 15px 42px #0108257a;border-radius:18px}
+#card{background:linear-gradient(transparent,#081532dd 28%,#081532ed 72%,transparent);text-shadow:0 2px 3px #04102d}
+#card h2{color:#fff7db}
+#cardGo{color:#76ffec}
+#game{gap:12px}
+#game header{font-weight:bold;text-shadow:0 1px 3px #091436}
+#objective{color:#ffde84;background:#071941}
+#objective.go{text-shadow:none}
+#say{white-space:normal;line-height:1.15;min-height:2.3em;height:auto;display:grid;place-items:center;color:#b3fff7;text-shadow:0 2px 3px #081026}
+#game footer{margin-top:-8px}
+#game #skill{background:linear-gradient(#155271,#113356);border-color:#42d6cf}
+#posts{animation-duration:1.15s}
+:root{--side:min(94vw,calc(100dvh - 177px),760px)}
+#game.duo{--side:min(94vw,calc((100dvh - 177px)*1.5),1140px)}
+@media(pointer:coarse){:root{--side:min(94vw,calc(100dvh - 245px),760px)}}
+@media(max-height:800px){
+  #title h1 img{width:min(84vw,48dvh)}
+  #hero{width:min(90vw,52dvh)}
+  #menu,#battle,#over{padding:14px;gap:9px}
+  .big{padding:9px 12px}
+}
+@media(max-width:520px){
+  #menu,#battle,#over{padding:14px 10px}
+  #heroes,#nights{gap:4px}
+  #nights span{font-size:12px;letter-spacing:0}
+  #game header{font-size:14px;gap:4px}
+  #objective{padding:4px 8px;text-align:center}
+  #card p{font-size:16px}
+  #say{min-height:3.5em}
+  #game footer{font-size:13px}
+}
+@media(max-height:620px) and (orientation:landscape){
+  #game{gap:6px}
+  #say{font-size:13px}
+  #pad{display:none}
+  :root{--side: min(92vw,calc(100dvh - 158px))}
+  #game footer button{font-size:12px;padding:4px 7px}
+}
+
+@media(max-height:560px) and (orientation:landscape) and (min-width:540px){
+  #game:not(.duo){
+    --side:min(55vw,calc(100dvh - 32px));
+    display:grid;grid-template-columns:var(--side) minmax(210px, min(38vw,330px));
+    justify-content:center;align-content:center;gap:8px 20px;
+  }
+  #game:not(.duo) #stage{grid-column:1;grid-row:1/5}
+  #game:not(.duo) header,#game:not(.duo) footer,#game:not(.duo) #say,#game:not(.duo) #pad{width:100%;grid-column:2}
+  #game:not(.duo) header{font-size:14px;text-align:center;align-self:end}
+  #game:not(.duo) #objective{padding:3px 6px}
+  #game:not(.duo) #say{align-self:center;min-height:3em}
+  #game:not(.duo) footer{margin:0;flex-wrap:wrap;justify-content:center;align-self:start}
+  #game:not(.duo) #skill{flex-basis:100%}
+  #game:not(.duo) footer button{padding:4px;min-height:36px}
+  #card{padding:10px;gap:6px}
+  #card h2{font-size:28px}
+  #card p{font-size:15px;line-height:1.28}
+}
+@media(max-height:560px) and (orientation:landscape) and (min-width:540px) and (pointer:coarse){
+  #game:not(.duo) #pad{display:grid}
+  #pad button{padding:0;min-height:42px}
+}

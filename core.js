@@ -19,9 +19,13 @@ const exits = (m, cell) => [0, 1, 2, 3].filter(d => m.open[step(m, cell, d)]); /
 function distances(m, goals) {
   const dist = Array(m.open.length).fill(Infinity), queue = [...goals];
   for (const g of goals) dist[g] = 0;
-  for (const c of queue) for (const d of exits(m, c)) {
-    const n = step(m, c, d);
-    if (dist[n] === Infinity) { dist[n] = dist[c] + 1; queue.push(n); }
+  // Pathfinding is also called for hypothetical echo turns. Keep its inner loop allocation-free.
+  for (let head = 0; head < queue.length; head++) {
+    const c = queue[head];
+    for (let d = 0; d < 4; d++) {
+      const n = step(m, c, d);
+      if (m.open[n] && dist[n] === Infinity) { dist[n] = dist[c] + 1; queue.push(n); }
+    }
   }
   return dist;
 }
@@ -133,7 +137,7 @@ function newNight(n, seed, brain, hero = 'kiko') {
   const near = [...cells].sort((a, b) => away[a] - away[b]), lurk = squares => near.find(c => away[c] >= squares);
   const G = {
     n, rules, m, brain, hero, pages, bed, me: { cell: start, dir: null, t: 0 }, want: null, wantAge: 0, hist: [], traps: [], forecast: null,
-    foes: [{ kind: 'phone', cell: lurk(14), dir: null, t: 0 }], time: 0, sinceTrap: rules.cool - .5, echo: null, echoes: 0, sinceFlip: 1, slow: 0, stun: 1.5, charges: n < 2 ? 1 : n < 4 ? 2 : 3, fast: 0, boost: 0, hidden: 0, filter: 0,
+    foes: [{ kind: 'phone', cell: lurk(14), dir: null, t: 0 }], time: 0, sinceTrap: rules.cool - .5, echo: null, echoes: 0, sinceFlip: 1, slow: 0, stun: 1.5, charges: hero === 'boo' || hero === 'nana' || n < 2 ? 1 : n < 4 ? 2 : 3, fast: 0, boost: 0, hidden: 0, filter: 0,
     turns: 0, called: 0, hits: 0, trail: [], rarest: 1, par: Math.ceil(route / RUN * 2.5), over: null,
   };
   if (rules.tablet) G.foes.push({ kind: 'tablet', cell: lurk(deep), dir: null, t: 0 });
@@ -349,7 +353,7 @@ function press(G, dir) { G.want = dir; G.wantAge = 0; }
 const SKILLS = {
   kiko(G) { G.stun = 3; G.traps = []; G.forecast = null; return []; },     // Do Not Disturb: every screen sleeps
   mochi(G) { G.fast = 2.5; G.slow = 0; return []; },                       // Zoomies: faster, and traps do nothing
-  boo(G) { G.hidden = 2; G.lastSeen = G.me.cell; return []; },             // Boo: they search where you were
+  boo(G) { G.hidden = 3; G.lastSeen = G.me.cell; return []; },             // Boo: they search where you were
   bolt(G) { G.filter = 9; G.traps = []; G.forecast = null; G.slow = 0; return []; }, // Spam filter: no traps
   nana(G) {                                                                // Slipper: the closest screen flies home
     const foe = [...G.foes].sort((a, b) => a.gap - b.gap)[0], from = place(G.m, foe);
