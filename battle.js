@@ -6,7 +6,7 @@ const started = () => B.ready[0] && B.ready[1];
 
 function openLobby(note = '') {
   hangUp(); B = null; G = null;
-  save.battleHero ??= save.hero;
+  if (!isUnlocked(heroOf(save.battleHero))) save.battleHero = save.hero;
   const savedGuards = [2, 3, 4, 5].includes(save.battleGuards) ? save.battleGuards : 2;
   $('guards').value = String(savedGuards);
   show('battle');
@@ -20,9 +20,10 @@ function openLobby(note = '') {
   $('hostGame').focus();
 }
 function drawPick() {
+  const unlocked = HEROES.filter(isUnlocked).length;
   $('pick1').querySelector('b').textContent = heroOf(save.battleHero).name;
+  $('pick1').querySelector('.change').textContent = unlocked > 1 ? 'Change ›' : `1/${HEROES.length} ›`;
 }
-const nextHero = id => HEROES[(HEROES.findIndex(h => h.id === id) + 1) % HEROES.length].id;
 
 function newMatch(me, heroes) {
   clearTimeout(net.timer);
@@ -237,7 +238,7 @@ async function connect(code, retries = 2) {
   }
 }
 function fromGuest(d) { // never trust the other side: only known moves get through
-  if (d?.type === 'hello' && !B) { newMatch(0, [save.battleHero, heroOf(d.hero) ? d.hero : 'mochi']); startRound(); }
+  if (d?.type === 'hello' && !B) { newMatch(0, [save.battleHero, heroOf(d.hero) ? d.hero : 'kiko']); startRound(); }
   if (!B) return;
   if (d?.type === 'dir' && [0, 1, 2, 3].includes(d.dir)) battleSteer(1, d.dir);
   if (d?.type === 'send') battleSend(1);
@@ -255,7 +256,7 @@ function fromHost(d) {
 }
 
 $('toBattle').onclick = () => openLobby();
-$('pick1').onclick = () => { save.battleHero = nextHero(save.battleHero); store(); drawPick(); };
+$('pick1').onclick = () => openRunners(true);
 $('guards').onchange = () => { save.battleGuards = Number($('guards').value); store(); };
 $('hostGame').onclick = () => connect();
 $('cancelRoom').onclick = () => openLobby();

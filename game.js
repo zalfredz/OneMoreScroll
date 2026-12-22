@@ -378,8 +378,32 @@ function show(id) {
     controls.prepend($('back'));
     document.querySelector('main').prepend(controls);
   }
-  if (id === 'menu') { B = null; fromLevels = false; menu(); }
+  if (id === 'menu') { B = null; fromLevels = false; pickingForBattle = false; menu(); }
   scrollTo(0, 0);
+}
+let pickingForBattle = false;
+function openRunners(forBattle = false) {
+  pickingForBattle = forBattle;
+  if (forBattle && !isUnlocked(heroOf(save.battleHero))) save.battleHero = save.hero;
+  const active = forBattle ? save.battleHero : save.hero;
+  const list = forBattle ? HEROES.filter(isUnlocked) : HEROES;
+  $('heroes').innerHTML = '';
+  list.forEach((h, i) => {
+    const b = document.createElement('button'), locked = !isUnlocked(h), need = UNLOCK_AT[h.id];
+    b.dataset.hero = h.id;
+    b.innerHTML = `<canvas></canvas>${locked ? '?' : h.name}`;
+    b.setAttribute('aria-pressed', h.id === active);
+    b.setAttribute('aria-label', locked ? `Locked runner. Clear level ${need} to unlock` : `${h.name}, ${h.skill}`);
+    b.onclick = () => {
+      if (locked) { $('heroText').innerHTML = `<b>Locked.</b> Clear level ${need} to meet this runner.`; return; }
+      if (forBattle) save.battleHero = h.id; else save.hero = h.id;
+      store(); beep(600 + i * 60, .1); describe();
+      for (const o of $('heroes').children) o.setAttribute('aria-pressed', o === b);
+    };
+    $('heroes').append(b);
+  });
+  describe();
+  show('runners');
 }
 function menu() {
   const open = clearedCount(), n = Math.min(lastLevel, open), unlocked = HEROES.filter(isUnlocked).length;
@@ -391,20 +415,6 @@ function menu() {
   $('play').textContent = open === 0 ? '▶  Start Tutorial' : open > lastLevel ? `Replay level ${n+1}` : `▶  Play level ${n+1}`;
   $('play').onclick = () => start('week', n);
   $('nights').innerHTML = '';
-  $('heroes').innerHTML = '';
-  HEROES.forEach((h, i) => {
-    const b = document.createElement('button'), locked = !isUnlocked(h), need = UNLOCK_AT[h.id];
-    b.innerHTML = `<canvas></canvas>${locked ? '?' : h.name}`;
-    b.setAttribute('aria-pressed', h.id === save.hero);
-    b.setAttribute('aria-label', locked ? `Locked runner. Clear level ${need} to unlock` : `${h.name}, ${h.skill}`);
-    b.onclick = () => {
-      if (locked) { $('heroText').innerHTML = `<b>Locked.</b> Clear level ${need} to meet this runner.`; return; }
-      save.hero = h.id; store(); beep(600 + i * 60, .1); describe();
-      for (const o of $('heroes').children) o.setAttribute('aria-pressed', o === b);
-    };
-    $('heroes').append(b);
-  });
-  describe();
   NIGHTS.forEach((night, i) => {
     if (i % 5 === 0) {
       const heading = document.createElement('h3');
@@ -425,7 +435,17 @@ function menu() {
   $('overtime').disabled = open < 5;
   $('overtime').textContent = open < 5 ? 'Endless · Clear level 5' : 'Endless' + (save.overtime ? ' · Best ' + save.overtime : '');
 }
-function describe() { const h = heroOf(save.hero); $('heroText').innerHTML = `<b>${h.skill}.</b> ${h.text}`; }
+function describe() {
+  if (pickingForBattle) {
+    const h = heroOf(save.battleHero), lockedCount = HEROES.length - HEROES.filter(isUnlocked).length;
+    $('heroText').innerHTML = lockedCount
+      ? `<b>${h.name}.</b> Clear Story levels to unlock ${lockedCount} more runner${lockedCount > 1 ? 's' : ''}.`
+      : `<b>${h.name}.</b> Ready for Flag Control!`;
+    return;
+  }
+  const h = heroOf(save.hero);
+  $('heroText').innerHTML = `<b>${h.skill}.</b> ${h.text}`;
+}
 let spokeAt = 0, lastTaunt = -1;
 function say(text) {
   if ($('say').textContent === text) return;
@@ -978,7 +998,7 @@ function frame(now) {
   if (!$('title').hidden) drawStrip();
   if (!$('battle').hidden) portrait($('pick1').firstElementChild, save.battleHero, false);
   if (!$('menu').hidden) portrait($('runnerArt'),save.hero,false);
-  if (!$('runners').hidden) HEROES.forEach((h, i) => portrait($('heroes').children[i].firstChild, h.id, !isUnlocked(h)));
+  if (!$('runners').hidden) for (const b of $('heroes').children) { const h = heroOf(b.dataset.hero); portrait(b.firstChild, h.id, !isUnlocked(h)); }
   if (G?.joined && !$('over').hidden) portrait($('unlockArt'), G.joined.id, false);
   if (G && !$('game').hidden) { update(dt); if (!$('game').hidden) { drawBoard(); feedFace(); } }
 }
@@ -1046,8 +1066,8 @@ $('startDaily').onclick = () => {
   start('custom', save.custom.level);
 };
 $('toLevels').onclick = () => { fromLevels = true; show('levels'); };
-$('runner').onclick = () => show('runners');
-$('choose').onclick = () => show('menu');
+$('runner').onclick = () => openRunners(false);
+$('choose').onclick = () => pickingForBattle ? openLobby() : show('menu');
 $('overtime').onclick = () => start('overtime', NIGHTS.length);
 $('again').onclick = () => B ? battleAgain() : G.mode === 'trial' ? startTrial(G.n) : start(...G.next);
 function leaveRun(backPressed = false) {
@@ -1064,7 +1084,7 @@ function leaveRun(backPressed = false) {
   show('menu');
 }
 $('home').onclick = () => leaveRun();
-$('switchRunner').onclick = () => { G = null; menu(); show('runners'); };
+$('switchRunner').onclick = () => { G = null; menu(); openRunners(false); };
 $('skill').onclick = () => { skill(); $('skill').blur(); };
 $('start').onclick = () => { show('menu'); $('play').focus(); };
 function goBack() {
@@ -1076,9 +1096,10 @@ function goBack() {
       show(quickDaily ? 'title' : 'menu');
       return;
     case 'levels':
-    case 'runners':
       show('menu');
       return;
+    case 'runners':
+      return pickingForBattle ? openLobby() : show('menu');
     case 'battle':
       if (net) return openLobby();
       show('menu');

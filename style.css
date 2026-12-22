@@ -17,7 +17,7 @@ h1 img{width:min(100%,56dvh);height:auto;animation:bob 3s ease-in-out infinite}
 @keyframes bob{50%{transform:translateY(-7px) rotate(-.6deg)}}
 #title{min-height:calc(100dvh - 20px);justify-content:center}
 
-#heroes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:100%;max-width:340px}
+#heroes{display:grid;grid-template-columns:repeat(auto-fit,minmax(84px,106px));justify-content:center;gap:8px;width:100%;max-width:340px}
 #heroes button{padding:4px 0 6px;font-size:14px;line-height:1.2}
 #heroes canvas{display:block;width:100%;aspect-ratio:1}
 #heroes [aria-pressed=true]{border-color:var(--lamp);background:#3b3a52}
