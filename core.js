@@ -138,7 +138,7 @@ function newNight(n, seed, brain, hero = 'kiko') {
   const G = {
     n, rules, m, brain, hero, pages, bed, me: { cell: start, dir: null, t: 0 }, want: null, wantAge: 0, hist: [], traps: [], forecast: null,
     foes: [{ kind: 'phone', cell: lurk(14), dir: null, t: 0 }], time: 0, sinceTrap: rules.cool - .5, echo: null, echoes: 0, sinceFlip: 1, slow: 0, stun: 1.5, charges: hero === 'boo' || hero === 'nana' || n < 2 ? 1 : n < 4 ? 2 : 3, fast: 0, boost: 0, hidden: 0, filter: 0,
-    turns: 0, called: 0, hits: 0, trail: [], rarest: 1, par: Math.ceil(route / RUN * 2.5), over: null,
+    turns: 0, called: 0, hits: 0, trail: [], choices: [], memory: null, brokeLoop: false, rarest: 1, par: Math.ceil(route / RUN * 2.5), over: null,
   };
   if (rules.tablet) G.foes.push({ kind: 'tablet', cell: lurk(deep), dir: null, t: 0 });
   for (const f of G.foes) f.home = f.cell;
@@ -162,19 +162,34 @@ function nextJunction(m, cell, dir, limit) {
   }
   return null;
 }
+// On a retry the Feed commits to one exit it actually saw during the previous run.
+function rematchFork(G) {
+  const eligible = c => step(G.m, c.cell, c.dir) !== G.bed;
+  return G.choices.findLast(c => c.hit && eligible(c)) ?? G.choices.findLast(eligible) ?? null;
+}
 // The guess is made, and shown as a trap, BEFORE you reach the junction.
 function lookAhead(G, events) {
   const { m, me, forecast } = G;
   if (me.dir === null) return;
   const j = nextJunction(m, me.cell, me.dir, G.rules.ahead);
   if (!j || (forecast?.cell === j.cell && forecast.from === j.from)) return;
-  const s = situation(G, j.cell, j.from), guess = predict(G.brain, s), cell = step(m, j.cell, guess.dir);
-  G.forecast = { ...j, s, guess, trap: null };
-  if (G.filter > 0 || G.sinceTrap < G.rules.cool || cell === G.bed || cell === me.cell || G.traps.some(t => t.cell === cell)) return;
+  const s = situation(G, j.cell, j.from);
+  const memory = G.memory?.cell === j.cell && s.legal.includes(G.memory.dir);
+  const guess = predict(G.brain, s);
+  if (memory) {
+    // The remembered move overrides the normal vote. Keep the learned odds for speed bonuses.
+    guess.dir = G.memory.dir;
+    guess.why = 'memory';
+  }
+  const cell = step(m, j.cell, guess.dir);
+  G.forecast = { ...j, s, guess, memory, trap: null };
+  if (G.filter > 0 || cell === G.bed || cell === me.cell) return;
+  if (memory) G.traps = G.traps.filter(t => !s.legal.some(d => t.cell === step(m, j.cell, d)));
+  else if (G.sinceTrap < G.rules.cool || G.traps.some(t => t.cell === cell)) return;
   G.sinceTrap = 0;
   G.forecast.trap = { cell, junction: j.cell, left: 5, guess, s };
   G.traps.push(G.forecast.trap);
-  events.push({ type: 'trap', guess });
+  events.push({ type: 'trap', guess, memory });
 }
 // A decoy follows the Feed's own prediction, including the next forks.
 // It can lure phones, but never picks up homework or protects the real runner on contact.
@@ -194,7 +209,8 @@ function splitEcho(G, forecast, events) {
   G.echo = { route, age: 0, cell: route[0], dir: forecast.guess.dir, t: 0 };
   G.echoes++;
   G.traps = G.traps.filter(t => t !== forecast.trap);
-  events.push({ type: 'echo' });
+  if (forecast.memory) { G.charges++; G.brokeLoop = true; }
+  events.push({ type: 'echo', bonus: forecast.memory });
 }
 function advanceEcho(G, dt) {
   const e = G.echo;
@@ -211,12 +227,14 @@ function turned(G, cell, from, dir, events) {
   if (s.legal.length < 2) return;
   if (f) {
     const hit = f.guess.dir === dir;
+    if (G.n !== BATTLE) G.choices.push({ cell, from, dir, hit, legal: s.legal });
+    if (f.memory) G.memory = null;
     G.turns++; G.brain.turns++; G.trail.push(hit);
     if (hit) { G.called++; G.brain.hits++; }
     else {
       const odds = f.guess.odds[dir], rare = odds <= RARE;
       if (rare) { G.boost = .9; G.rarest = Math.min(G.rarest, odds); if (G.n === BATTLE) G.charges = Math.min(3, G.charges + .5); }
-      if (f.trap && G.traps.includes(f.trap)) splitEcho(G, f, events);
+      if (f.memory || (f.trap && G.traps.includes(f.trap))) splitEcho(G, f, events);
       if (rare) events.push({ type: 'dodge', odds, rare });
     }
     G.forecast = null;
@@ -350,11 +368,16 @@ function winner({ players: [a, b] }) {
 }
 function press(G, dir) { G.want = dir; G.wantAge = 0; }
 // One skill per runner. Each returns the events it caused.
+function clearAlerts(G) {
+  G.traps = [];
+  if (G.forecast?.memory) G.forecast.trap = null;
+  else G.forecast = null;
+}
 const SKILLS = {
-  kiko(G) { G.stun = 3; G.traps = []; G.forecast = null; return []; },     // Do Not Disturb: every screen sleeps
+  kiko(G) { G.stun = 3; clearAlerts(G); return []; },     // Do Not Disturb: every screen sleeps
   mochi(G) { G.fast = 2.5; G.slow = 0; return []; },                       // Zoomies: faster, and traps do nothing
   boo(G) { G.hidden = 3; G.lastSeen = G.me.cell; return []; },             // Boo: they search where you were
-  bolt(G) { G.filter = 9; G.traps = []; G.forecast = null; G.slow = 0; return []; }, // Spam filter: no traps
+  bolt(G) { G.filter = 9; clearAlerts(G); G.slow = 0; return []; }, // Spam filter: no traps
   nana(G) {                                                                // Slipper: the closest screen flies home
     const foe = [...G.foes].sort((a, b) => a.gap - b.gap)[0], from = place(G.m, foe);
     Object.assign(foe, { cell: foe.home, dir: null, t: 0, nap: 2 });
@@ -382,4 +405,4 @@ function useSkill(G) {
 }
 const stars = G => G.over === 'bed' ? 1 + (G.hits === 0) + (G.time <= G.par) : 0;
 
-if (typeof module !== 'undefined') module.exports = { NAMES, seeded, step, exits, back, distances, makeMaze, newBrain, predict, learn, newNight, tick, press, useSkill, SKILLS, stars, goals, place, newBattle, tickBattle, send, prey, winner };
+if (typeof module !== 'undefined') module.exports = { NAMES, seeded, step, exits, back, distances, makeMaze, newBrain, predict, learn, rematchFork, newNight, tick, press, useSkill, SKILLS, stars, goals, place, newBattle, tickBattle, send, prey, winner };

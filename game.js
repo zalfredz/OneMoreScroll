@@ -22,20 +22,17 @@ const HEROES = [
   { id: 'kiko', name: 'Kiko', skill: 'Do Not Disturb', text: 'Every screen falls asleep for 3 seconds.', use: 'Do Not Disturb. Run!' },
   { id: 'mochi', name: 'Mochi', skill: 'Zoomies', text: 'Run much faster for a moment. Traps do nothing.', use: 'ZOOMIES!' },
   { id: 'bolt', name: 'Bolt', skill: 'Spam Filter', text: 'Deletes every trap and blocks new ones for 9 seconds.', use: 'Spam blocked. No traps for a while.' },
-  { id: 'nana', name: 'Nana', skill: 'Flying Slipper', text: 'Send the closest screen home once per night.', use: 'No phones at bedtime!' },
+  { id: 'nana', name: 'Nana', skill: 'Flying Slipper', text: 'Send the closest screen home. Start with one use.', use: 'No phones at bedtime!' },
   { id: 'hoot', name: 'Hoot', skill: 'Blink', text: 'Jump five squares ahead, over traps and screens.', use: 'Blink!' },
-  { id: 'boo', name: 'Boo', skill: 'Vanish', text: 'Vanish for 3 seconds, once per night.', use: 'Now you see me...' },
+  { id: 'boo', name: 'Boo', skill: 'Vanish', text: 'Vanish for 3 seconds. Start with one use.', use: 'Now you see me...' },
 ];
 const heroOf = id => HEROES.find(h => h.id === id);
 const LINES = {
   trap: ['Saved you a spot.', 'This way, right?', 'I know this turn.', 'You always do this one.', 'Something new for you, just ahead.'],
   dodge: ['...that was not like you.', 'Who taught you that?', 'Rude. I made that for you.', 'Fine. I am taking notes.', 'You thought about it. I hate that.'],
   page: ['One less excuse.', 'Homework? At this hour?', 'You could scroll instead.'],
-  caught: ['Gotcha. Just one video.', 'Caught. One more scroll.', 'Welcome back to the Feed.', 'You were never going to bed.'],
   bed: ['Phone down. Lights out.', 'In bed. The Feed is sulking.', 'Good night. For real this time.'],
 };
-const POSTS = ['POV: it is 2 AM', 'Part 47 is INSANE', 'Wait for it...', 'Cat learns to open fridge', 'He did WHAT?', 'Only 1% notice this', 'This duck has a job', 'Ranking my 9 pillows', 'Soup, but faster', 'Watch this paint dry LIVE', 'Dog reviews a chair', 'I tried sleeping. Part 1'];
-const USERS = ['noodle.daily', 'its_2am_again', 'ducktruth', 'pillow_ranker', 'soupspeed', 'part47guy'];
 const COLORS = ['#ff7a9c', '#ffc857', '#7ad7f0', '#b79cff', '#8fe3a4'];
 
 let save;
@@ -49,15 +46,20 @@ const nightTitle = () => B ? `Round ${B.round}` : G.mode === 'daily' ? 'Daily ma
 let G = null, B = null, net = null, time = 0, fx = [], floats = [], base = null, held = [];
 
 /* ---------- flow ---------- */
-function start(mode, n, retrySeed) {
+function start(mode, n, retrySeed, memory) {
   B = null;
   const seed = mode === 'daily' ? +today().replaceAll('-', '') : retrySeed ?? Math.floor(Math.random() * 2 ** 31);
   G = newNight(n, seed, mode === 'daily' ? newBrain() : save.brain, mode === 'daily' ? 'kiko' : save.hero); // daily: same runner and a Feed with no memory, fair for everyone
   Object.assign(G, { mode, seed, ready: false, zone: 0, beat: 0, danger: 0, ending: 0, closeCall: false });
+  if (seed === retrySeed && memory) G.memory = memory;
   enterGame();
   $('timer').textContent = '0s';
   $('cardTitle').textContent = nightTitle();
   $('cardText').textContent = mode === 'daily' ? 'Grab three pages and get to bed. Dodge red alerts to send your echo.' : n < 5 ? NIGHTS[n].text : 'You should be asleep. It gets faster every night.';
+  if (G.memory) {
+    $('cardTitle').textContent = 'Rematch';
+    $('cardText').textContent = `I remember you went ${NAMES[G.memory.dir]}. Take another exit at the pink ring for an echo and +1 skill.`;
+  }
   $('cardGo').textContent = matchMedia('(pointer:coarse)').matches ? 'Swipe or tap an arrow to run' : 'Press an arrow key to run';
 }
 function enterGame() {
@@ -92,6 +94,7 @@ function skill(who = B?.me) {
   hud();
 }
 const TELL = {
+  memory: dir => `You went ${NAMES[dir]} here last time, too.`,
   goal: (dir, s) => s.toward.includes(dir) ? 'You always take the shortest way.' : 'You keep avoiding the short way. A habit too.',
   panic: dir => `When I am close, you run ${NAMES[dir]} here.`,
   momentum: (dir, s) => `After ${NAMES[s.hist.at(-1)]}, you go ${NAMES[dir]}.`,
@@ -108,12 +111,14 @@ function react(e, P = G) {
   if (e.type === 'trap') {
     save.traps = (save.traps || 0) + 1;
     if (!B || save.traps < 4) say(save.traps < 4 ? 'Dodge the red alert to create an echo!' : any(LINES.trap));
+    if (e.memory) { G.focus = 1.05; say('Change your exit for +1 skill!'); }
     beep(1175, .09); beep(880, .13, .09);
   }
   if (e.type === 'echo') {
-    float('Echo sent!', x, y);
+    float(e.bonus ? 'Loop broken! +1 skill' : 'Echo sent!', x, y);
     ring(x, y, '#65ffe4', 2.1);
-    if (!B || !B.local) say(P.echoes === 1 ? 'Your phone is chasing the echo. Slip away!' : any(LINES.dodge));
+    if (e.bonus) say('You broke the pattern. Your echo took the bait!');
+    else if (!B || !B.local) say(P.echoes === 1 ? 'Your phone is chasing the echo. Slip away!' : any(LINES.dodge));
     [659, 988, 1319].forEach((f, i) => beep(f, .28, i * .065, 'sine', .075));
   }
   if (e.type === 'dodge' && e.rare) {
@@ -139,8 +144,7 @@ function react(e, P = G) {
   }
   if (e.type === 'locked') say('Homework first. Then bed.');
   if (e.type === 'caught') {
-    G.ending = 1.55; shake(); beep(180, .3, 0, 'sawtooth', .14); beep(90, .7, .2, 'sawtooth', .14); navigator.vibrate?.(300);
-    $('posts').innerHTML = [...POSTS].sort(() => Math.random() - .5).map((p, i) => `<article><b>@${USERS[i % USERS.length]}</b><div style="background:${COLORS[i % 5]}">${p}</div><span>♥ ${Math.floor(Math.random() * 900) + 10}K</span></article>`).join('');
+    G.ending = .28; shake(); beep(180, .3, 0, 'sawtooth', .14); beep(90, .7, .2, 'sawtooth', .14); navigator.vibrate?.(300);
   }
   if (e.type === 'bed') { G.ending = 1; [523, 659, 784, 1047].forEach((f, i) => beep(f, .25, i * .11)); for (let i = 0; i < 3; i++) ring(x, y, '#ffc857', 3 + i * 3); }
   hud();
@@ -163,40 +167,55 @@ function finish() {
   }
   G.joined = joined;
   const next = won && G.mode !== 'daily';
-  G.next = [next && n >= 4 ? 'overtime' : G.mode, next ? n + 1 : n, won ? undefined : G.seed];
+  const fork = won ? null : rematchFork(G);
+  G.next = [next && n >= 4 ? 'overtime' : G.mode, next ? n + 1 : n, won ? undefined : G.seed, fork];
   $('overNight').textContent = nightTitle();
-  $('overTitle').textContent = any(LINES[won ? 'bed' : 'caught']);
+  $('overTitle').textContent = won ? any(LINES.bed) : 'Caught!';
   $('overStars').textContent = '★'.repeat(got) + '☆'.repeat(3 - got);
   $('overStars').hidden = !won;
   const pages = G.pages.size;
   $('overWhy').textContent = !won
-    ? `Pulled back up from ${metres(place(G.m, G.me)[1])} m. The ${G.by} got you ${pages ? `with ${pages} homework page${pages > 1 ? 's' : ''} to go` : `${G.left} step${G.left === 1 ? '' : 's'} from bed`}.`
+    ? `The ${G.by} caught you ${pages ? `with ${pages} page${pages > 1 ? 's' : ''} left` : `${G.left} step${G.left === 1 ? '' : 's'} from bed`}.`
     : G.mode === 'daily' ? `${t} seconds. ${old === null ? 'First time today.' : G.time < old ? 'New best today!' : `${(G.time - old).toFixed(1)}s off your best.`}`
     : got === 3 ? `Perfect night in ${t} seconds.`
     : [G.hits ? 'Step in no traps for a star.' : '', G.time > G.par ? `Finish in ${G.par}s for a star. You took ${t}s.` : ''].filter(Boolean).join(' ');
-  $('read').innerHTML = G.turns
-    ? `The Feed guessed ${G.called} of your ${G.turns} turns<i style="--p:${Math.round(G.called / G.turns * 100)}%"></i>${habit()}`
-    : 'The Feed learns your turns as you run. Do not let it know you too well.';
-  $('read').innerHTML += `<p>${G.echoes} ${G.echoes === 1 ? 'echo' : 'echoes'} sent &nbsp; · &nbsp; ${G.hits} ${G.hits === 1 ? 'alert opened' : 'alerts opened'}</p>`;
-
-  if (!won && G.mode !== 'daily') $('read').innerHTML += '<p>Retry the same maze. Your phone remembers.</p>';
+  $('read').innerHTML = runReport(fork);
   $('home').textContent = 'All nights'; $('again').disabled = false;
-  $('again').textContent = !won ? 'One more try' : G.mode === 'daily' ? 'Beat that time' : n === 4 ? 'You beat the week. Overtime?' : n > 4 ? 'One more night' : `On to ${NIGHTS[n + 1].name}`;
+  $('again').textContent = !won ? (fork ? 'Rematch' : 'Try again') : G.mode === 'daily' ? 'Beat that time' : n === 4 ? 'You beat the week. Overtime?' : n > 4 ? 'One more night' : `On to ${NIGHTS[n + 1].name}`;
   $('again').focus();
 }
-function habit() {
-  const { greed, rows, turns } = G.brain;
-  if (turns < 6) return 'It is still getting to know you.';
-  const g = greed[0] / greed[1];
-  if (g > .75) return `It knows you take the shortest way ${Math.round(g * 100)}% of the time. Try the long way round.`;
-  const sum = r => r.reduce((a, b) => a + b);
-  const [key, row] = Object.entries(rows).filter(([k, r]) => k[0] === 'm' && sum(r) >= 4)
-    .sort(([, a], [, b]) => Math.max(...b) / sum(b) - Math.max(...a) / sum(a))[0] ?? [];
-  return key ? `It knows that after turning ${NAMES[key[1]]}, you often go ${NAMES[row.indexOf(Math.max(...row))]}.` : 'You are hard to read. It hates that.';
+// Draw the actual exits at the remembered junction, with the old move in pink.
+function forkArt(f) {
+  const end = d => `${50 + 43 * DX[d]} ${50 + 43 * DY[d]}`;
+  const lane = (d, color) => `<path d="M50 50L${end(d)}" stroke="${color}" stroke-width="17" stroke-linecap="round"/>`;
+  return `<svg viewBox="0 0 100 100" aria-hidden="true">
+    ${lane(back(f.from), '#425484')}
+    ${f.legal.map(d => lane(d, d === f.dir ? '#ff5684' : '#49e4c6')).join('')}
+    <circle cx="50" cy="50" r="11" fill="#121d43" stroke="#ff86aa" stroke-width="4"/>
+    <path d="M43 17L57 31M57 17L43 31" transform="rotate(${f.dir * 90} 50 50)" stroke="#4b0f31" stroke-width="5" stroke-linecap="round"/>
+  </svg>`;
+}
+function runReport(fork) {
+  let recap = '';
+  if (fork) {
+    const dir = NAMES[fork.dir], options = G.choices.filter(c => c.legal.includes(fork.dir));
+    const used = options.filter(c => c.dir === fork.dir).length;
+    const count = `You chose ${dir} at ${used} of ${options.length} forks where it was open.`;
+    const tip = fork.legal.filter(d => d !== fork.dir).map(d => NAMES[d]).join(' or ');
+    recap = `<div class="fork">${forkArt(fork)}<div>
+      <strong>${fork.hit ? 'I guessed' : 'You chose'} ${dir.toUpperCase()} ${'↑→↓←'[fork.dir]}</strong>
+      <p>${options.length > 1 ? count : 'I’ll guard that exit next time.'}</p>
+      <p class="tip">At the pink ring, go ${tip} for an echo and +1 skill.</p>
+    </div></div>`;
+  } else if (G.over === 'caught') {
+    recap = `<p>${G.turns ? 'You got past the fork.' : 'Caught before I could read a turn.'} ${G.charges ? 'Use your skill just before a screen reaches you.' : 'Keep a way out when a screen gets close.'}</p>`;
+  }
+  const total = G.turns ? `I read ${G.called} of ${G.turns} ${G.turns === 1 ? 'turn' : 'turns'}` : 'No turns predicted';
+  const echo = `${G.echoes} ${G.echoes === 1 ? 'echo' : 'echoes'}`;
+  return `${recap}<div class="runStats">${total} · ${echo}${G.brokeLoop ? ' · Loop broken' : ''}</div>`;
 }
 function show(id) {
   for (const s of ['title', 'menu', 'battle', 'game', 'over']) $(s).hidden = s !== id;
-  $('scroll').hidden = true;
   document.body.dataset.screen = id;
   const controls = $('audioControls');
   if (id === 'game') $('quit').before(controls);
@@ -465,6 +484,11 @@ function drawView(c, left, width, P) { // what one runner sees; the camera follo
   c.strokeStyle = '#ffc857'; c.lineWidth = 4; c.setLineDash(ready ? [] : [8, 6]); c.beginPath(); c.roundRect(bx * tile + 1, by * tile + 1, tile - 2, tile - 2, 8); c.stroke(); c.setLineDash([]);
   c.globalAlpha = ready ? 1 : .75; sprite(c, bx, by, tile, PROPS.bed, .95); c.globalAlpha = 1;
   for (const p of P.pages) sprite(c, ...at(p), tile, drawPage);
+  if (P.memory) {
+    const [x, y] = at(P.memory.cell);
+    c.strokeStyle = '#ff86aa'; c.lineWidth = 5;
+    c.beginPath(); c.arc((x+.5)*tile, (y+.5)*tile, 24 + Math.sin(time*7)*3, 0, 7); c.stroke();
+  }
   for (const t of P.traps) {
     if (t.junction == null) continue;
     const [x, y] = at(t.junction), [a, b] = at(t.cell);
@@ -596,6 +620,11 @@ function drawMap(c, width, P, at, lower) { // the whole dive at a glance
   const [bx, by] = at(P.bed); box(c, '#ffc857', left + bx * k - 3, top + by * k - 2, 11, 8, 2);
   for (const f of G.foes) mark(spot(f), B ? TEAM[prey(f)] : f.kind === 'phone' ? '#ff3d6e' : '#9d6bff', 3.5);
   if (B) mark(spot(B.players[1 - P.id].me), '#fff3e0', 2.5);
+  if (P.memory) {
+    const [x,y] = at(P.memory.cell);
+    c.strokeStyle = '#ff86aa'; c.lineWidth = 3; c.beginPath();
+    c.arc(left + (x+.5)*k, top + (y+.5)*k, 7, 0, 7); c.stroke();
+  }
   if (P.echo) mark(spot(P.echo), '#66ffe2', 3);
   mark(spot(P.me), '#ffffff', 4 + Math.sin(time * 6));
 }
@@ -643,11 +672,6 @@ function update(dt) {
   if (B) return updateBattle(dt);
   if (G.over) {
     G.ending -= dt;
-    if (G.over === 'caught' && G.ending <= 1.3) {
-      $('scroll').hidden = false;
-      const m = Math.round(180 * Math.min(1, (1.3 - G.ending) / 1.15)); // midnight to 3 AM
-      $('scrollClock').textContent = `${Math.floor(m / 60) || 12}:${String(m % 60).padStart(2, '0')} AM`;
-    }
     if (G.ending <= 0) finish();
     return;
   }
@@ -657,7 +681,7 @@ function update(dt) {
   const focus = G.focus > 0 && G.traps.includes(G.forecast?.trap);
   if (G.focus > 0) G.focus -= dt;
   tick(G, focus ? dt * .16 : dt).forEach(e => react(e));
-  if (G.focus > 0 && G.traps.includes(G.forecast?.trap)) say('Go with the green arrows to send an echo!');
+  if (G.focus > 0 && G.traps.includes(G.forecast?.trap)) say(G.forecast.memory ? 'Green exit = echo and +1 skill!' : 'Go with the green arrows to send an echo!');
   else if (focus && G.traps.includes(G.forecast?.trap)) say('Dodge red alerts to send an echo.');
   $('timer').textContent = `${Math.floor(G.time)}s`;
   hud(); mood(G, dt, G.foes);

@@ -1,6 +1,6 @@
 // node test.js
 const assert = require('assert');
-const { seeded, step, exits, back, distances, makeMaze, newBrain, newNight, tick, press, useSkill, SKILLS, stars, goals, newBattle, tickBattle, send, prey, winner } = require('./core.js');
+const { seeded, step, exits, back, distances, makeMaze, newBrain, rematchFork, newNight, tick, press, useSkill, SKILLS, stars, goals, newBattle, tickBattle, send, prey, winner } = require('./core.js');
 
 for (let seed = 0; seed < 300; seed++) for (const [size, deep] of [[15, 19], [19, 29], [21, 39]]) {
   const m = makeMaze(size, deep, seeded(seed)), dist = distances(m, [size + 1]);
@@ -33,6 +33,37 @@ for (const dodge of [false, true]) {
     }
     assert.equal(p.echo, null);
   }
+}
+
+// Counter the exact exit used on the previous attempt. No cooldown or lucky guess required.
+for (const repeat of [true, false]) {
+  const first = newNight(0, 42, newBrain());
+  assert.equal(rematchFork(first), null);
+  const move = exits(first.m, first.me.cell)[0];
+  press(first, move);
+  for (let i = 0; i < 120 && !first.choices.length; i++) {
+    if (first.forecast && step(first.m, first.me.cell, first.me.dir) === first.forecast.cell)
+      press(first, first.forecast.s.legal.find(d => d !== first.forecast.guess.dir));
+    tick(first, 1 / 60);
+  }
+  const p = newNight(0, 42, newBrain());
+  p.memory = rematchFork(first);
+  assert(p.memory && !p.memory.hit);
+  const old = p.memory;
+  p.sinceTrap = 0;
+  press(p, move);
+  for (let i = 0; i < 120 && !p.choices.length; i++) {
+    if (p.forecast?.memory) {
+      assert.equal(p.forecast.trap.cell, step(p.m, old.cell, old.dir));
+      if (step(p.m, p.me.cell, p.me.dir) === old.cell)
+        press(p, repeat ? old.dir : old.legal.find(d => d !== old.dir));
+    }
+    tick(p, 1 / 60);
+  }
+  assert.equal(p.memory, null);
+  assert.equal(p.brokeLoop, !repeat);
+  assert.equal(p.charges, repeat ? 1 : 2);
+  assert.equal(p.echoes, repeat ? 0 : 1);
 }
 
 // Bots steer with the same press() as a player.

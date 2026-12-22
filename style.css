@@ -67,15 +67,6 @@ button:disabled{opacity:.4;cursor:default}
 #stage.shake{animation:shake .3s}
 @keyframes shake{25%{transform:translate(-8px,4px)}50%{transform:translate(7px,-5px)}75%{transform:translate(-4px,2px)}}
 
-#scroll{position:absolute;inset:0;display:grid;place-items:center;background:#08091ae0}
-#phone{width:min(56%,300px);height:88%;border:8px solid #000;border-radius:30px;background:#fff3e0;color:#14060c;overflow:hidden;position:relative;animation:rise .25s ease-out}
-@keyframes rise{from{transform:translateY(110%)}}
-#phone>b{position:absolute;inset:0 0 auto;z-index:1;background:#14060c;color:var(--paper);text-align:center;padding:6px;font-size:20px;font-variant-numeric:tabular-nums}
-#posts{animation:scroll 1.8s cubic-bezier(.5,0,.4,1) forwards;padding-top:44px}
-@keyframes scroll{to{transform:translateY(-1900px)}}
-#posts article{height:200px;padding:8px;display:flex;flex-direction:column;gap:6px;font-size:14px}
-#posts article div{flex:1;border-radius:12px;display:grid;place-items:center;text-align:center;font-weight:700;font-size:18px;line-height:1.15;padding:10px}
-
 #overNight{color:var(--dim)}
 #overTitle{font-size:clamp(32px,9vw,44px);line-height:1.05}
 #overStars{font-size:44px;line-height:1;letter-spacing:8px;color:var(--lamp)}
@@ -83,7 +74,7 @@ button:disabled{opacity:.4;cursor:default}
 #read{width:100%;background:var(--wall);border-radius:14px;padding:14px 18px;text-align:left}
 #read i{display:block;height:9px;border-radius:5px;background:var(--night);margin:6px 0 10px;overflow:hidden}
 #read i::before{content:"";display:block;height:100%;width:var(--p);background:var(--feed)}
-@media (prefers-reduced-motion:reduce){#stage.shake,#posts,#phone,#cardGo,h1 img{animation:none}}
+@media (prefers-reduced-motion:reduce){#stage.shake,#cardGo,h1 img{animation:none}}
 
 #battle{max-width:480px;gap:12px;text-align:center}
 #battle h2{font-size:32px;line-height:1}
@@ -155,7 +146,12 @@ button.quiet{background:transparent;box-shadow:none;color:#bfd0ed}
 #say{white-space:normal;line-height:1.15;min-height:2.3em;height:auto;display:grid;place-items:center;color:#b3fff7;text-shadow:0 2px 3px #081026}
 #game footer{margin-top:-8px}
 #game #skill{background:linear-gradient(#155271,#113356);border-color:#42d6cf}
-#posts{animation-duration:1.15s}
+.fork{display:flex;align-items:center;gap:18px;line-height:1.35}
+.fork svg{width:23%;flex:none;overflow:visible}
+.fork strong{font-size:20px;color:#ff96b1}
+.fork .tip{margin-top:6px;color:#72fce0}
+.runStats{color:#d4ddff;font-size:15px;text-align:center}
+#read>*+.runStats{border-top:1px solid #445581;padding-top:10px;margin-top:12px}
 :root{--side:min(94vw,calc(100dvh - 177px),760px)}
 #game.duo{--side:min(94vw,calc((100dvh - 177px)*1.5),1140px)}
 @media(pointer:coarse){:root{--side:min(94vw,calc(100dvh - 245px),760px)}}
