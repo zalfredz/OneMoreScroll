@@ -34,12 +34,25 @@
       <button id="overtime"><b>Overtime</b><span id="overtimeInfo"></span></button>
     </div>
     <button class="primary big" id="play"></button>
-    <button class="big" id="toBattle">Battle a friend</button>
+    <div class="row"><button id="toBattle"><b>Flag battle</b><span>1 vs 1</span></button>
+      <button id="toRanks"><b>Leaderboard</b><span>Time trials</span></button></div>
     <p class="small">Arrow keys, WASD or swipe to run. Space for your skill.</p>
     <div class="row">
       <button class="quiet" id="back">Title screen</button>
       <button class="quiet" id="forget">Make the Feed forget me</button>
     </div>
+  </section>
+
+  <section id="ranks" hidden>
+    <h2>Time trials</h2>
+    <p>Same maze, same Kiko. Finish fastest to take the lead.</p>
+    <div id="tracks"></div>
+    <p id="rankStatus" class="small" aria-live="polite"></p>
+    <ol id="times"></ol>
+    <label for="alias">Runner name</label>
+    <input id="alias" maxlength="16" value="Kiko" autocomplete="off" spellcheck="false">
+    <button id="race" class="primary big"></button>
+    <button id="rankBack" class="quiet">All nights</button>
   </section>
 
   <section id="battle" hidden>
@@ -89,6 +102,7 @@
     <p id="overWhy"></p>
     <div id="unlock" hidden><canvas id="unlockArt" aria-hidden="true"></canvas><div><b id="unlockName"></b><p id="unlockText"></p><button id="unlockUse"></button></div></div>
     <div id="read"></div>
+    <button id="postTime" class="big" hidden>Post to leaderboard</button>
     <button class="primary big" id="again"></button>
     <div class="row">
       <button id="share">Copy result</button>
@@ -100,7 +114,9 @@
 <script src="daily.js"></script>
 <script src="music.js"></script>
 <script src="ocean.js"></script>
+<script src="trial.js"></script>
 <script src="game.js"></script>
 <script src="battle.js"></script>
+<script src="ranks.js"></script>
 </body>
 </html>

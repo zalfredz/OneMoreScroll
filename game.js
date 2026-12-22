@@ -4,7 +4,7 @@ const any = list => list[Math.floor(Math.random() * list.length)];
 
 const NIGHTS = [
   { name: 'Monday', text: 'One video before bed. Now my room is underwater and my phone is alive. Two pages, then bed. Dodge red alerts to send an echo.', end: 'I put my phone face down. It buzzed through the pillow.' },
-  { name: 'Tuesday', text: 'I muted my phone. The class chat found me anyway. Get three pages to bed before the amber alerts turn red.', end: 'I left the group chat. A bigger screen lit up across the room.' },
+  { name: 'Tuesday', text: 'I muted my phone. The class chat found me anyway. Amber alerts turn red in a second. Grab three pages, then get to bed.', end: 'I left the group chat. A bigger screen lit up across the room.' },
   { name: 'Wednesday', text: 'My tablet synced with my phone. Now it cuts me off. Take the long way around to collect three pages and get to bed.', end: 'I pulled both plugs. For a second the room went quiet.' },
   { name: 'Thursday', text: 'Lights out. The screens still glow. Follow the gold glints to three pages, then find my bed in the dark.', end: 'One notification left. “Your weekly recap is ready.”' },
   { name: 'Friday', text: 'The Feed saved every turn this week. Tonight I’m leaving both screens outside. Get three pages home through the last wave.', end: 'The phone stayed in the hall. I slept through the night.' },
@@ -108,11 +108,13 @@ function steer(dir, who = B?.me) {
     G.ready = true; $('card').className = 'gone';
     say('Grab the gold pages, then get to bed.');
   }
-  press(G, dir);
+  if (G.mode === 'trial') G.pendingTurn = dir;
+  else press(G, dir);
 }
 function skill(who = B?.me) {
   if (B) return battleSend(who);
   if (!G?.ready) return;
+  if (G.mode === 'trial') { G.pendingSkill = true; return; }
   const events = useSkill(G);
   if (!events) return;
   const [x, y] = place(G.m, G.me);
@@ -132,6 +134,7 @@ const TELL = {
 };
 function react(e, P = G) {
   const [x, y] = spot(P.me);
+  if (e.type === 'timeout') { G.ending = .25; return; }
   if (e.type === 'capture') {
     const [a,b] = [e.cell % P.m.size, Math.floor(e.cell / P.m.size)];
     ring(a,b,TEAM[P.id],1.7); float(e.stolen ? 'Stolen!' : 'Claimed!', a,b);
@@ -144,10 +147,10 @@ function react(e, P = G) {
   }
   if (e.type === 'respawn') { ring(x,y,TEAM[P.id],2); beep(660,.17); say(`${label(P.id)} is back. Guards asleep for 2.5s.`); }
   if (e.type === 'wave') {
-    say(`I dropped ${e.count} alerts ahead. Watch them turn red!`);
+    say(`I dropped ${e.count} ${e.count === 1 ? 'alert' : 'alerts'} ahead. Watch for red!`);
     beep(466,.15); beep(349,.21,.12);
   }
-  if (e.type === 'trap' && !B && G.n === 0 && !G.sawFork) {
+  if (e.type === 'trap' && G.mode === 'week' && G.n === 0 && !G.sawFork) {
     G.sawFork = true;
     G.focus = 1.15;
   }
@@ -194,6 +197,7 @@ function react(e, P = G) {
   hud();
 }
 function finish() {
+  if (G.mode === 'trial') return finishTrial();
   const won = G.over === 'bed', n = G.n, got = stars(G), t = G.time.toFixed(1);
   const firstClear = !save.stars[n];
   if (won && G.mode === 'week') save.stars[n] = Math.max(save.stars[n] || 0, got);
@@ -260,7 +264,8 @@ function runReport(fork) {
   return `${recap}<div class="runStats">${total} · ${echo}${G.brokeLoop ? ' · Loop broken' : ''}</div>`;
 }
 function show(id) {
-  for (const s of ['title', 'menu', 'battle', 'game', 'over']) $(s).hidden = s !== id;
+  for (const s of ['title', 'menu', 'battle', 'game', 'over', 'ranks']) $(s).hidden = s !== id;
+  $('postTime').hidden = true;
   document.body.dataset.screen = id;
   if (id === 'title' || id === 'menu') dailyPreview();
   const controls = $('audioControls');
@@ -314,8 +319,9 @@ const TAUNTS = [
 function feedFace() {
   if (G && !G.over && (B ? started() && !B.done : G.ready) && time-spokeAt > 4.4) {
     lastTaunt = (lastTaunt + 1) % TAUNTS.length;
+    const unclaimed = B?.flags.filter(f => f.owner === null).length;
     say(B ? B.elapsed > 50 ? 'Last ten seconds. Steal one back!' :
-      `I can see ${B.flags.filter(f => f.owner === null).length} unclaimed flags. Where are you going?`
+      unclaimed ? `${unclaimed} free ${unclaimed === 1 ? 'flag' : 'flags'} left. Can you get there first?` : 'Every flag is taken. Time to steal one.'
       : G.danger > .4 ? 'Right behind you.' : TAUNTS[lastTaunt]);
     spokeAt = time;
   }
@@ -782,6 +788,7 @@ function update(dt) {
     return;
   }
   if (!G.ready) return;
+  if (G.mode === 'trial') return raceTick(dt);
   if (held.length) press(G, held.at(-1));
   // Give beginners time to read the first fork. Slow every actor together.
   const focus = G.focus > 0 && G.traps.includes(G.forecast?.trap);
@@ -795,7 +802,7 @@ function update(dt) {
 function mood(P, dt, hunting) { // heartbeat, close calls, and a word when the water changes
   const gap = P.stun > 0 || P.hidden > 0 ? 9 : Math.min(9, ...hunting.map(f => f.gap ?? 9)), [x, y] = spot(P.me), zone = zoneAt(y);
   P.danger = Math.max(0, Math.min(1, (4 - gap) / 3));
-  if (zone > P.zone) { P.zone = zone; float(`${ZONES[zone].name}, ${ZONES[zone].hour}`, x, y - 1); beep(330 - zone * 50, .5, 0, 'sine', .08); }
+  if (!B && zone > P.zone) { P.zone = zone; float(`${ZONES[zone].name}, ${ZONES[zone].hour}`, x, y - 1); beep(330 - zone * 50, .5, 0, 'sine', .08); }
   if (P.danger > 0 && (P.beat -= dt) <= 0) { P.beat = .75 - .45 * P.danger; beep(62, .12, 0, 'sine', .12 + .2 * P.danger); }
   if (gap < 1.15) P.closeCall = true;
   else if (P.closeCall && gap > 2.2) { P.closeCall = false; if (P.stun <= 0) float('Close call!', x, y); }
@@ -803,8 +810,8 @@ function mood(P, dt, hunting) { // heartbeat, close calls, and a word when the w
 
 $('quickDaily').onclick = $('daily').onclick = () => start('daily', 2);
 $('overtime').onclick = () => start('overtime', 5);
-$('again').onclick = () => B ? battleAgain() : start(...G.next);
-$('home').onclick = $('quit').onclick = () => { if (B) return openLobby(); G = null; show('menu'); };
+$('again').onclick = () => B ? battleAgain() : G.mode === 'trial' ? startTrial(G.n) : start(...G.next);
+$('home').onclick = $('quit').onclick = () => { if (B) return openLobby(); if (G?.mode === 'trial') return openRanks(G.n); G = null; show('menu'); };
 $('skill').onclick = () => { skill(); $('skill').blur(); };
 $('start').onclick = () => { show('menu'); $('play').focus(); };
 $('back').onclick = () => show('title');
@@ -823,7 +830,7 @@ $('music').onclick = () => {
 };
 $('share').onclick = async () => {
   const link = location.protocol.startsWith('http') && !['localhost','127.0.0.1','[::1]'].includes(location.hostname) ? `\n${location.href.split('#')[0]}` : '';
-  const result = G.over === 'bed' ? `in bed after ${G.time.toFixed(1)}s ${'⭐'.repeat(stars(G))}` : `my ${G.by} caught me`;
+  const result = G.mode === 'trial' ? (G.over === 'bed' ? `time trial ${raceTime(G.replay.length)}` : 'time trial unfinished') : G.over === 'bed' ? `in bed after ${G.time.toFixed(1)}s ${'⭐'.repeat(stars(G))}` : `my ${G.by} caught me`;
   const text = B ? `One More Scroll · Flag Control · ${label(0)} ${B.points[0]} – ${B.points[1]} ${label(1)} · Match ${B.wins.join('–')}.${link}`
     : G.mode === 'daily' ? `One More Scroll · Daily ${G.day}\n${G.over === 'bed' ? G.time.toFixed(1) + 's' : 'Caught'} · ${G.echoes} echoes · Run ${save.calendar[G.day].attempts}\n${G.over === 'bed' && Daily.target(G.day).met(G) ? '⭐ Gold' : '🎯'} · ${Daily.target(G.day,G).label}\n${Daily.week(save.calendar, G.day).map(d => ({'★':'🟨','✓':'🟩','·':'🟦','–':'⬜'})[d.mark]).join('')}\nCan you beat my run?${link}`
     : `One More Scroll, ${nightTitle()}: ${result}\nThe Feed guessed ${G.called} of my ${G.turns} turns. Blue is where I surprised it.\n${G.trail.map(hit => hit ? '🟥' : '🟦').join('')}${link}`;
